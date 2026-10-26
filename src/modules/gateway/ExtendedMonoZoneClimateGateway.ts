@@ -8,7 +8,6 @@ import {
 	fanClimatePack,
 	gatewayDiagnosticsPack,
 	auxiliaryUnitPack,
-	iconIdField,
 	operationModeClimate,
 	powerfulModeClimate,
 	sensoryHumidity,
@@ -110,7 +109,6 @@ function buildExtendedMonoZoneCharacteristics(opts: ExtendedMonoZoneOptions): Ch
 	chars.push(...consumptionPack(MP, ''));
 
 	chars.push(
-		iconIdField(MP, '_iconId'),
 		stateBool(MP, 'isLockFunctionEnabled', 'Lock Function', { settable: true }),
 		...demandControlPack(MP),
 	);

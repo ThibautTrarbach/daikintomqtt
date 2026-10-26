@@ -6,6 +6,14 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ## [Unreleased]
 
+### Corrigé
+
+- BRP069B4x : mapping `indoorUnit/name` (`_indoorUnitName`) et couverture `indoorUnit/iconId` en EXTRA audit-only (couverture statique complète)
+
+### Modifié
+
+- Plus de publication MQTT / commandes Jeedom pour les leaves Onecta `iconId` ; couverture via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (retrait de `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, cmds icône hydro/UI)
+
 ### Ajouté
 
 - Contrôle LAN local pour modules Online Controller (`BRP069A42` / `A43` / `B41`) : priorité HTTP local si joignable, sinon cloud Onecta

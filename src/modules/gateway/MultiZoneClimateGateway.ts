@@ -8,7 +8,6 @@ import {
 	consumptionPack,
 	gatewayDiagnosticsPack,
 	hydroAndUiInfoPack,
-	iconIdField,
 	multiZoneDeviceInfo,
 	sensoryTemperature,
 	stateBool,
@@ -68,7 +67,6 @@ function buildMainZoneCharacteristics(): CharacteristicDefinition[] {
 		temperatureControlLeavingWater(MAIN_MP, `${prefix} Leaving Water Control`, '_temperatureControlWaterMain'),
 		temperatureControlLeavingWaterOffset(MAIN_MP, `${prefix} Leaving Water Offset Control`, '_temperatureControlWaterOffsetMain'),
 		...consumptionPack(MAIN_MP, `${prefix} `, 'Main'),
-		iconIdField(MAIN_MP, '_iconIdMain', `${prefix} Icon ID`),
 	];
 }
 
@@ -125,7 +123,6 @@ function buildTankZoneCharacteristics(): CharacteristicDefinition[] {
 		temperatureControlDhw(TANK_MP, `${prefix} Domestic Water Temperature`, '_domesticHotWaterTemperatureTank', {
 			fixedHeatingPath: true,
 		}),
-		iconIdField(TANK_MP, '_iconIdTank', `${prefix} Icon ID`),
 	];
 }
 

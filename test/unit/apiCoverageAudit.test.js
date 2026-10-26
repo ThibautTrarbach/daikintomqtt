@@ -19,7 +19,6 @@ const {
 	auxiliaryUnitPack,
 	auxiliaryUnitInfoPack,
 	hydroAndUiInfoPack,
-	iconIdField,
 	standardGatewayDeviceInfo,
 	multiZoneDeviceInfo,
 	dualZoneDeviceInfo,
@@ -170,6 +169,8 @@ function createMockDevice() {
 			},
 		},
 		indoorUnit: {
+			name: leaf('Indoor'),
+			iconId: leaf(1),
 			modelInfo: leaf('FTXA20C2V1BW'),
 			serialNumber: leaf('0000000010528853'),
 			softwareVersion: leaf('1.0.0'),
@@ -180,6 +181,8 @@ function createMockDevice() {
 			installationPosition: leaf('wallMounted'),
 		},
 		outdoorUnit: {
+			name: leaf('Outdoor'),
+			iconId: leaf(2),
 			modelInfo: leaf('3MXM52A2V1B9'),
 			serialNumber: leaf('0000000010528854'),
 			softwareVersion: leaf('1.0.0'),
@@ -234,6 +237,8 @@ function createB4xMockDevice() {
 			},
 		},
 		indoorUnit: {
+			name: leaf('Indoor'),
+			iconId: leaf(1),
 			modelInfo: leaf('FTXA20C2V1BW'),
 			softwareVersion: leaf('1.0.0'),
 		},
@@ -484,7 +489,6 @@ function createC4xGatewayMock() {
 		temperatureControlRoom(MP, 'Temperature Control', '_temperatureControl'),
 		...fanClimatePack(MP, { horizontal: true, vertical: true }),
 		...consumptionPack(MP, ''),
-		iconIdField(MP, '_iconId'),
 		stateBool(MP, 'isLockFunctionEnabled', 'Lock Function', { settable: true }),
 		...demandControlPack(MP),
 		...gatewayDiagnosticsPack(),
@@ -549,7 +553,6 @@ function createA78GatewayMock(device) {
 		temperatureControlLeavingWater(MAIN_MP, `${mainPrefix} Leaving Water Control`, '_temperatureControlWaterMain'),
 		temperatureControlLeavingWaterOffset(MAIN_MP, `${mainPrefix} Leaving Water Offset Control`, '_temperatureControlWaterOffsetMain'),
 		...consumptionPack(MAIN_MP, `${mainPrefix} `, 'Main'),
-		iconIdField(MAIN_MP, '_iconIdMain', `${mainPrefix} Icon ID`),
 		stringField(TANK_MP, 'name', `${tankPrefix} Name`, { propertyKey: '_nameTank' }),
 		stringField(TANK_MP, 'errorCode', `${tankPrefix} Error Code`, { propertyKey: '_errorCodeTank' }),
 		stringField(TANK_MP, 'heatupMode', 'Main Zone - Heatup Code', { propertyKey: '_heatupModeTank' }),
@@ -565,7 +568,6 @@ function createA78GatewayMock(device) {
 		sensoryTemperature(TANK_MP, '/tankTemperature', `${tankPrefix} Tank Temperature`, '_tankTemperatureTank'),
 		stringField(TANK_MP, 'setpointMode', `${tankPrefix} Setpoint Mode`, { propertyKey: '_setpointModeTank' }),
 		temperatureControlDhw(TANK_MP, `${tankPrefix} Domestic Water Temperature`, '_domesticHotWaterTemperatureTank', { fixedHeatingPath: true }),
-		iconIdField(TANK_MP, '_iconIdTank', `${tankPrefix} Icon ID`),
 		...gatewayDiagnosticsPack(),
 	];
 	if ('indoorUnitHydro' in device.managementPoints) {

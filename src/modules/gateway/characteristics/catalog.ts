@@ -126,27 +126,6 @@ function stringField(
 	};
 }
 
-/** Icon ID is always read-only in MQTT (API may mark it settable — use SETTABLE_MISMATCH_EXCEPTIONS). */
-function iconIdField(
-	managementPoint: string,
-	propertyKey: string,
-	label = 'Icon ID',
-): CharacteristicDefinition {
-	return {
-		propertyKey,
-		daikin: {
-			managementPoint,
-			dataPoint: 'iconId',
-			converter: converterEnum.numeric,
-		},
-		description: {
-			name: label,
-			settable: false,
-			type: typeEnum.numeric,
-		},
-	};
-}
-
 function sensoryTemperature(
 	managementPoint: string,
 	dataPointPath: string,
@@ -476,7 +455,6 @@ function gatewayDiagnosticsPack(): CharacteristicDefinition[] {
 		stateBool(MP, 'isInErrorState', 'Gateway Error State', { propertyKey: '_gatewayIsInErrorState' }),
 		stringField(MP, 'errorCode', 'Gateway Error Code', { propertyKey: '_gatewayErrorCode' }),
 		stringField(MP, 'name', 'Gateway Name', { propertyKey: '_gatewayName' }),
-		iconIdField(MP, '_gatewayIconId', 'Gateway Icon ID'),
 	];
 }
 
@@ -523,6 +501,7 @@ function auxiliaryUnitPack(managementPoint: string, labelPrefix: string): Charac
 
 	if (managementPoint === 'indoorUnit') {
 		chars.push(
+			stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: '_indoorUnitName' }),
 			stringField(managementPoint, 'modelInfo', `${labelPrefix} Model`, { propertyKey: '_indoorUnitModelInfo' }),
 			stringField(managementPoint, 'serialNumber', `${labelPrefix} Serial Number`, { propertyKey: '_indoorUnitSerialNumber' }),
 			stringField(managementPoint, 'eepromVersion', `${labelPrefix} EEPROM Version`, {
@@ -548,7 +527,6 @@ function auxiliaryUnitPack(managementPoint: string, labelPrefix: string): Charac
 	if (managementPoint === 'outdoorUnit') {
 		chars.push(
 			stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: '_outdoorUnitName' }),
-			iconIdField(managementPoint, '_outdoorUnitIconId', `${labelPrefix} Icon ID`),
 			stringField(managementPoint, 'modelInfo', `${labelPrefix} Model`, { propertyKey: '_outdoorUnitModelInfo' }),
 			stringField(managementPoint, 'serialNumber', `${labelPrefix} Serial Number`, { propertyKey: '_outdoorUnitSerialNumber' }),
 			stringField(managementPoint, 'softwareVersion', `${labelPrefix} Software Version`, {
@@ -581,7 +559,6 @@ function hydroAndUiInfoPack(managementPoint: string, labelPrefix: string): Chara
 	const chars = [
 		...auxiliaryUnitInfoPack(managementPoint, labelPrefix),
 		stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: `_aux${suffix}Name` }),
-		iconIdField(managementPoint, `_aux${suffix}IconId`, `${labelPrefix} Icon ID`),
 	];
 
 	if (managementPoint === 'indoorUnitHydro') {
@@ -647,7 +624,6 @@ export {
 	consumptionPack,
 	stateBool,
 	stringField,
-	iconIdField,
 	sensoryTemperature,
 	sensoryHumidity,
 	operationModeClimate,
