@@ -17,7 +17,7 @@ function isDeviceMetadataField(value: unknown): value is ModulePropertyMetadata 
  * using metadata declared via decorators.
  */
 function convertDaikinDevice(device: any, gatewayClass: Gateways) {
-	let data: object = Reflect.getMetadata(PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
+	const data: object = Reflect.getMetadata(PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
 	createDeviceInfo(device, gatewayClass)
 	Object.entries(data).forEach(entry => {
 		const [key, value] = entry;
@@ -27,16 +27,16 @@ function convertDaikinDevice(device: any, gatewayClass: Gateways) {
 			if (value.multiple !== true) {
 				if (value.dataPointPath !== undefined) {
 					if (value.dataPoint == "consumptionData") {
-						let datavalue = device.getData(value.managementPoint, value.dataPoint, value.dataPointPath);
+						const datavalue = device.getData(value.managementPoint, value.dataPoint, value.dataPointPath);
 						
 						// For consumptionData, the structure is different: data is directly in datavalue, not in datavalue.value
 						// The object has properties: unit, heating, cooling (or just unit, heating for some devices)
 						if (datavalue) {
 							// Check if data is directly in datavalue (new structure) or in datavalue.value (old structure)
-							let consumptionData = datavalue.value !== undefined ? datavalue.value : datavalue;
+							const consumptionData = datavalue.value !== undefined ? datavalue.value : datavalue;
 							
 							// Get the unit from datavalue or consumptionData
-							let unit = datavalue.unit || consumptionData?.unit;
+							const unit = datavalue.unit || consumptionData?.unit;
 							
 							if (consumptionData && (consumptionData.heating || consumptionData.cooling)) {
 								daikinValue = getConsumptionData(consumptionData, value.consumptionT, unit)
@@ -64,7 +64,7 @@ function convertDaikinDevice(device: any, gatewayClass: Gateways) {
 				if (value.multipleValue.dataPointPath !== undefined) multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, value.multipleValue.dataPointPath).value
 				else multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint).value
 
-				let dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
+				const dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
 				daikinValue = device.getData(value.managementPoint, value.dataPoint, dataPointPath).value ?? "auto"
 			}
 
@@ -80,7 +80,7 @@ function convertDaikinDevice(device: any, gatewayClass: Gateways) {
 			daikinValue = undefined;
 		}
 
-		// @ts-ignore
+		// @ts-expect-error dynamic property access on gateway instance
 		gatewayClass[key] = daikinValue;
 	})
 }
@@ -90,7 +90,7 @@ function convertDaikinDevice(device: any, gatewayClass: Gateways) {
  * (model, serial, firmware, error state, etc.).
  */
 function createDeviceInfo(device: any, gatewayClass: Gateways) {
-	let data: object = Reflect.getMetadata(PROPERTY_METADATA_DAIKIN_DEVICE, gatewayClass) || {};
+	const data: object = Reflect.getMetadata(PROPERTY_METADATA_DAIKIN_DEVICE, gatewayClass) || {};
 	Object.entries(data).forEach(entry1 => {
 		const [key1, value1] = entry1;
 		const gatewayRecord = gatewayClass as unknown as Record<string, Record<string, unknown>>;
@@ -118,10 +118,10 @@ function createDeviceInfo(device: any, gatewayClass: Gateways) {
 				}
 				deviceValue = undefined;
 			}
-			// @ts-ignore
+			// @ts-expect-error dynamic property access on gateway instance
 			gatewayClass[key1][key2] = deviceValue;
 		})
-		// @ts-ignore
+		// @ts-expect-error dynamic property access on gateway instance
 		gatewayClass[key1]['id'] = device.getId();
 
 		const extraDeviceFields: Array<[keyof DevicesInformation, string, string]> = [
@@ -133,19 +133,19 @@ function createDeviceInfo(device: any, gatewayClass: Gateways) {
 			try {
 				const extra = device.getData(mp, dp, undefined);
 				if (extra?.value !== undefined && extra?.value !== null) {
-					// @ts-ignore
+					// @ts-expect-error dynamic property access on gateway instance
 					gatewayClass[key1][field] = String(extra.value);
 				}
 			} catch {
 				// optional fields
 			}
 		}
-		// @ts-ignore
+		// @ts-expect-error dynamic property access on gateway instance
 		if (!gatewayClass[key1].wifiConnectionSSID) {
 			try {
 				const ssid = device.getData('gateway', 'ssid', undefined);
 				if (ssid?.value !== undefined && ssid?.value !== null) {
-					// @ts-ignore
+					// @ts-expect-error dynamic property access on gateway instance
 					gatewayClass[key1].wifiConnectionSSID = String(ssid.value);
 				}
 			} catch {
@@ -160,7 +160,7 @@ function createDeviceInfo(device: any, gatewayClass: Gateways) {
 			try {
 				const extra = device.getData(mp, dp, undefined);
 				if (extra?.value !== undefined && extra?.value !== null) {
-					// @ts-ignore
+					// @ts-expect-error dynamic property access on gateway instance
 					gatewayClass[key1][field] = String(extra.value);
 				}
 			} catch {
@@ -169,14 +169,14 @@ function createDeviceInfo(device: any, gatewayClass: Gateways) {
 		}
 		// Dual-zone gateways (A61/A62) expose IP/MAC on management point "0"
 		for (const field of ['ipAddress', 'macAddress'] as const) {
-			// @ts-ignore
+			// @ts-expect-error dynamic property access on gateway instance
 			if (gatewayClass[key1][field]) {
 				continue;
 			}
 			try {
 				const extra = device.getData('0', field, undefined);
 				if (extra?.value !== undefined && extra?.value !== null) {
-					// @ts-ignore
+					// @ts-expect-error dynamic property access on gateway instance
 					gatewayClass[key1][field] = String(extra.value);
 				}
 			} catch {
@@ -184,7 +184,7 @@ function createDeviceInfo(device: any, gatewayClass: Gateways) {
 			}
 		}
 		try {
-			// @ts-ignore
+			// @ts-expect-error dynamic property access on gateway instance
 			gatewayClass[key1]['isCloudConnectionUp'] = device.isCloudConnectionUp() ? 'true' : 'false';
 		} catch {
 			// optional
@@ -194,23 +194,23 @@ function createDeviceInfo(device: any, gatewayClass: Gateways) {
 				| { accessMode?: string; controlPath?: string }
 				| undefined;
 			if (localMeta?.accessMode) {
-				// @ts-ignore
+				// @ts-expect-error dynamic property access on gateway instance
 				gatewayClass[key1]['accessMode'] = localMeta.accessMode;
 			} else {
-				// @ts-ignore
+				// @ts-expect-error dynamic property access on gateway instance
 				gatewayClass[key1]['accessMode'] = 'cloud';
 			}
 			if (localMeta?.controlPath) {
-				// @ts-ignore
+				// @ts-expect-error dynamic property access on gateway instance
 				gatewayClass[key1]['controlPath'] = localMeta.controlPath;
 			} else {
-				// @ts-ignore
+				// @ts-expect-error dynamic property access on gateway instance
 				gatewayClass[key1]['controlPath'] = 'cloud';
 			}
 		} catch {
-			// @ts-ignore
+			// @ts-expect-error dynamic property access on gateway instance
 			gatewayClass[key1]['accessMode'] = 'cloud';
-			// @ts-ignore
+			// @ts-expect-error dynamic property access on gateway instance
 			gatewayClass[key1]['controlPath'] = 'cloud';
 		}
 	})
@@ -273,15 +273,15 @@ async function eventValue(device: any, gatewayClass: Gateways, events: object) {
 		
 		// Assign to the property (will use setter if it exists)
 		logger.debug(`[BaseModules.ts] => Assigning ${propertyKey} = ${value} (type: ${typeof value})`);
-		// @ts-ignore
+		// @ts-expect-error dynamic property access on gateway instance
 		gatewayClass[propertyKey] = value;
 		
 		// Verify the assignment worked
-		// @ts-ignore
+		// @ts-expect-error dynamic property access on gateway instance
 		const assignedValue = gatewayClass[propertyKey];
 		// Also check the private property if it exists
 		const privateKey = `_${propertyKey}`;
-		// @ts-ignore
+		// @ts-expect-error dynamic property access on gateway instance
 		const privateValue = gatewayClass[privateKey];
 		logger.debug(`[BaseModules.ts] => After assignment - ${propertyKey}: ${assignedValue}, ${privateKey}: ${privateValue}`);
 	})
@@ -334,7 +334,7 @@ async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gatew
 	const deviceId = device.getId();
 	logger.debug(`[BaseModules.ts] => updateDaikinDevice called for device ${deviceId}`);
 	
-	let data: object = Reflect.getMetadata(PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
+	const data: object = Reflect.getMetadata(PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
 	let allSucceeded = true;
 	let atLeastOneUpdate = false;
 
@@ -342,9 +342,9 @@ async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gatew
 	
 	// Separate entries into operationMode, onOffMode, and others
 	const entries = Object.entries(data).filter(([key]) => !changedKeys || changedKeys.has(key));
-	const operationModeEntry = entries.find(([key, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);
-	const onOffModeEntry = entries.find(([key, value]) => value.dataPoint === "onOffMode" && !value.dataPointPath);
-	const otherEntries = entries.filter(([key, value]) => {
+	const operationModeEntry = entries.find(([, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);
+	const onOffModeEntry = entries.find(([, value]) => value.dataPoint === "onOffMode" && !value.dataPointPath);
+	const otherEntries = entries.filter(([, value]) => {
 		const isOperationMode = value.dataPoint === "operationMode" && !value.dataPointPath;
 		const isOnOffMode = value.dataPoint === "onOffMode" && !value.dataPointPath;
 		return !isOperationMode && !isOnOffMode;
@@ -390,7 +390,7 @@ async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gatew
 			// Also try reading without underscore if still undefined
 			if (propertyValue === undefined && key.startsWith('_')) {
 				const propertyKeyWithoutUnderscore = key.substring(1);
-				// @ts-ignore
+				// @ts-expect-error dynamic property access on gateway instance
 				propertyValue = gatewayClass[propertyKeyWithoutUnderscore];
 				logger.debug(`[BaseModules.ts] => Trying without underscore ${propertyKeyWithoutUnderscore}: ${propertyValue} (type: ${typeof propertyValue})`);
 			}
@@ -414,7 +414,7 @@ async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gatew
 				if (value.multipleValue.dataPointPath !== undefined) multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, value.multipleValue.dataPointPath).value
 				else multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, undefined).value
 
-				let dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
+				const dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
 				updateMade = await validateDataPath(device, value, dataPointPath, propertyValue)
 			}
 			
@@ -492,7 +492,7 @@ async function validateData(device: DaikinCloudDevice, def: ModulePropertyMetada
 		}
 		
 		// Use deviceD (from cache) to get params, as it has the latest state after previous updates
-		let params = deviceD.getData(def.managementPoint, def.dataPoint, undefined);
+		const params = deviceD.getData(def.managementPoint, def.dataPoint, undefined);
 		
 		if (!params) {
 			logger.warn(`[BaseModules.ts] => Parameters not found for ${deviceId} - ${def.managementPoint}/${def.dataPoint}`);
@@ -514,7 +514,7 @@ async function validateData(device: DaikinCloudDevice, def: ModulePropertyMetada
 			return false;
 		}
 		
-		let data = checkData(params, value);
+		const data = checkData(params, value);
 		if (!data.isOK) {
 			logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${def.managementPoint}/${def.dataPoint}, value: ${value}`);
 			return false;
@@ -605,7 +605,7 @@ async function validateDataPath(device: DaikinCloudDevice, def: ModulePropertyMe
 		}
 		
 		// Use deviceD (from cache) to get params, as it has the latest state after previous updates
-		let params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
+		const params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
 		
 		if (!params) {
 			// Normalize the path for logging (remove double slashes)
@@ -625,7 +625,7 @@ async function validateDataPath(device: DaikinCloudDevice, def: ModulePropertyMe
 			return false;
 		}
 		
-		let data = checkData(params, value);
+		const data = checkData(params, value);
 		if (!data.isOK) {
 			logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath}, value: ${value}`);
 			return false;
@@ -666,7 +666,7 @@ async function validateDataPath(device: DaikinCloudDevice, def: ModulePropertyMe
  * (settable flag, allowed values, min/max) and adjusts it if needed.
  */
 function checkData(params: any, value: any) {
-	let result = {
+	const result = {
 		isOK: false,
 		value: value
 	}
@@ -763,7 +763,7 @@ function convertConsumption(values: Array<number>) {
 	if (!values || values.length === 0) {
 		return 0;
 	}
-	let consumption =parseFloat(String(values.reduce((acc, currentValue) => acc + currentValue, 0)));
+	const consumption =parseFloat(String(values.reduce((acc, currentValue) => acc + currentValue, 0)));
 	return Math.round((consumption + Number.EPSILON) * 100) / 100
 }
 
@@ -811,7 +811,7 @@ function getConsumptionData(values : any, consumptionT: number, unit?: string) {
 		return [];
 	}
 	
-	let result: Array<number> = [];
+	let result: Array<number>;
 	
 	switch (consumptionT) {
 		case consumptionEnum.heatingDay:

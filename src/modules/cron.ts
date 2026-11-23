@@ -9,7 +9,6 @@ let pausedNextPollingAt = 0;
 let pollingTimer: NodeJS.Timeout | null = null;
 let localPollingTimer: NodeJS.Timeout | null = null;
 let pollingPaused = false;
-let pollingPausedAt = 0;
 const scheduledCronTasks: ScheduledTask[] = [];
 
 function getLocalPollIntervalMs(): number {
@@ -114,7 +113,6 @@ function pausePolling(): void {
 		return;
 	}
 	pollingPaused = true;
-	pollingPausedAt = Date.now();
 	if (nextPollingAt > 0) {
 		pausedNextPollingAt = nextPollingAt;
 	}
@@ -131,7 +129,6 @@ function resumePolling(): void {
 		return;
 	}
 	pollingPaused = false;
-	pollingPausedAt = 0;
 	pausedNextPollingAt = 0;
 	logger.debug('[cron.ts] => Polling resumed after post-action debounce');
 	void scheduleNextPolling();

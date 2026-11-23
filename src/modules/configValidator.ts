@@ -419,12 +419,12 @@ function validateDaikinConfig(daikin: ConfigDaikin): ValidationError[] {
 			if (url.protocol === 'http:' || url.protocol === 'https:') {
 				isValid = true;
 			}
-		} catch (e) {
+		} catch {
 			// If URL parsing fails, check if it's a valid IP address or hostname
 			// IP address regex (IPv4)
 			const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
 			// Hostname regex (letters, numbers, dots, hyphens)
-			const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$/;
+			const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 			// IPv6 regex (simplified)
 			const ipv6Regex = /^([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}$|^::1$|^localhost$/;
 			
@@ -637,7 +637,7 @@ function validateMQTTConfig(mqtt: ConfigMQTT): ValidationError[] {
 		});
 	} else {
 		// Basic validation of IP address or hostname
-		const hostRegex = /^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^(\d{1,3}\.){3}\d{1,3}$|^localhost$|^\[([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}\]$/;
+		const hostRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^(\d{1,3}\.){3}\d{1,3}$|^localhost$|^\[([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}\]$/;
 		if (!hostRegex.test(mqtt.host)) {
 			errors.push({
 				field: 'mqtt.host',

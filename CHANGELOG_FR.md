@@ -40,6 +40,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 - Poller LAN dédié (`pollIntervalSeconds`, défaut 60 s) indépendant du cron cloud / quota Onecta ; `authMode: local` sans polling cloud
 - MQTT `_device.accessMode` (`cloud` | `local` | `hybrid`) et `_device.controlPath` (`local` | `cloud` | `degraded_cloud`)
 - Guide `docs/workflows/local-control.md`
+- ESLint 10 + typescript-eslint (`npm run lint` / `lint:fix`, flat config `eslint.config.mjs` ; `src/daikin-cloud` vendorisé exclu, `no-explicit-any` en avertissement) ; corrections des remontées existantes (code inutilisé, `prefer-const`, `@ts-ignore` → `@ts-expect-error`, `cause` des erreurs)
 
 ---
 

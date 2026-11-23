@@ -1,4 +1,4 @@
-import { getNextPollingAt, getEffectiveNextPollingAt, getMergeWithPollWindowMs, pausePolling, resumePolling } from './cron';
+import { getEffectiveNextPollingAt, getMergeWithPollWindowMs, pausePolling, resumePolling } from './cron';
 import { canRefresh, incrementSkippedRefreshCount } from './requestBudget';
 import { wasConfirmedByWebSocket } from './wsUpdateMapper';
 

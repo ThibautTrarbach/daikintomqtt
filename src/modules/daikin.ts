@@ -13,7 +13,6 @@ import {
 	resolveGatewayModel,
 	applyGatewayEvents,
 	convertDaikinDevice,
-	eventValue,
 	SystemBridge
 } from "./gateway";
 import {makeDefineFile} from "./converter";
@@ -538,8 +537,8 @@ async function startDaikinAPI() {
  * and routes incoming MQTT messages to the appropriate handlers.
  */
 function subscribeDeviceSetTopics(devices: DaikinCloudDevice[]) {
-	for (let dev of devices) {
-		let subscribeTopic = config.mqtt.topic + "/" + dev.getId() + "/set"
+	for (const dev of devices) {
+		const subscribeTopic = config.mqtt.topic + "/" + dev.getId() + "/set"
 		mqttClient.subscribe(subscribeTopic, function (err) {
 			if (!err) logger.info("[daikin.ts] => Subscribe to " + subscribeTopic)
 		})
@@ -576,7 +575,7 @@ async function subscribeDevices(devices: DaikinCloudDevice[]) {
 				let data;
 				try {
 					data = JSON.parse(messageString);
-				} catch (parseError) {
+				} catch {
 					logger.error(`[daikin.ts] => JSON parsing error for system topic: ${topicString}. Message: ${messageString.substring(0, 100)}`);
 					return;
 				}
@@ -614,7 +613,7 @@ async function subscribeDevices(devices: DaikinCloudDevice[]) {
 				: await getDevices();
 
 			// Process messages for devices (exact topic match)
-			for (let dev of devicesList) {
+			for (const dev of devicesList) {
 				const deviceId = dev.getId();
 				const deviceSetTopic = `${config.mqtt.topic}/${deviceId}/set`;
 				if (topicString !== deviceSetTopic) {
@@ -622,12 +621,11 @@ async function subscribeDevices(devices: DaikinCloudDevice[]) {
 				}
 				
 				logger.debug(`[daikin.ts] => Processing message for device: ${deviceId}`);
-				
-				let gateway = getModels(dev);
+
 				let eventData;
 				try {
 					eventData = JSON.parse(messageString);
-				} catch (parseError) {
+				} catch {
 					logger.error(`[daikin.ts] => JSON parsing error for device ${deviceId}, topic: ${topicString}. Message: ${messageString.substring(0, 100)}`);
 					break;
 				}
@@ -790,14 +788,14 @@ async function sendDevice(
 
 		logger.debug(`[daikin.ts] => Sending ${devicesToPublish.length} device(s) to MQTT (reason: ${reason})`);
 		
-		for (let dev of devicesToPublish) {
+		for (const dev of devicesToPublish) {
 			const deviceId = dev.getId();
 			try {
 				// Use cache.set() instead of direct indexing
 				// TTL of 3 hours to match the device list cache
 				await cache.set(`device_${deviceId}`, dev, DEVICE_CACHE_TTL_MS);
 				
-				let gateway = getModels(dev);
+				const gateway = getModels(dev);
 				const gatewayJson = JSON.stringify(gateway);
 				await publishToMQTT(deviceId, gatewayJson);
 				logger.debug(`[daikin.ts] => Device ${deviceId} published successfully to MQTT`);
@@ -1009,10 +1007,10 @@ async function generateConfig(devices: DaikinCloudDevice[]) {
 
 		logger.debug(`[daikin.ts] => Generating configuration for ${devices.length} device(s)`);
 		
-		for (let device of devices) {
+		for (const device of devices) {
 			const deviceId = device.getId();
 			try {
-				let module = getModels(device);
+				const module = getModels(device);
 				if (module) {
 					await makeDefineFile(module, device);
 					logger.debug(`[daikin.ts] => Configuration generated successfully for device ${deviceId}`);
