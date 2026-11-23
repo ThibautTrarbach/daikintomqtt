@@ -34,7 +34,7 @@ CI runs `yarn lint` and `yarn test` before publishing a `release-*` branch. See 
 | Feature | Primary files | Workflow guide |
 |---------|---------------|----------------|
 | New datapoint mapping | `src/modules/gateway/characteristics/catalog.ts`, gateway `BRP069*.ts`, `apiCoverageAudit.test.js` | [docs/mapping-datapoints.md](docs/mapping-datapoints.md) |
-| New device model / gateway | `modelResolver.ts`, `*Gateway.ts`, `daikin.ts`, `BRP069*.ts` | [docs/workflows/add-device-model.md](docs/workflows/add-device-model.md) |
+| New device model / gateway | `modelResolver.ts`, `*Gateway.ts`, `gatewayFactory.ts`, `BRP069*.ts` | [docs/workflows/add-device-model.md](docs/workflows/add-device-model.md) |
 | MQTT payload / Jeedom contract | `mqtt.ts`, `converter/jeedom.ts`, `CharacteristicWriter.ts` | [docs/workflows/mqtt-contract.md](docs/workflows/mqtt-contract.md) |
 | New config option | `config/settings-default.yml`, `configValidator.ts`, `types/Daikin2MQTT.d.ts` | [docs/workflows/add-config-option.md](docs/workflows/add-config-option.md) |
 | API quota / polling | `rateLimiter.ts`, `requestBudget.ts`, `cron.ts`, `actionRefresh.ts`, `writeQueue.ts` | [docs/workflows/api-quota.md](docs/workflows/api-quota.md) |
