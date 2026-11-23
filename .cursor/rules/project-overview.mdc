@@ -11,7 +11,7 @@ Bridge between Daikin Onecta Cloud API and MQTT (Jeedom / Home Assistant).
 
 ## Stack
 
-Node >= 20, TypeScript strict, CommonJS, `src/` → `dist/`. Entry: `daikinToMQTT.js` → `dist/main.js`.
+Node >= 22.13, TypeScript strict, CommonJS, `src/` → `dist/`. Entry: `daikinToMQTT.js` → `dist/main.js`.
 
 ## Commands
 

@@ -17,7 +17,7 @@ Daikin2MQTT s'intègre avec (presque) toutes les solutions de domotique car il s
 
 ### Prérequis
 
-- Node.js **20 ou version plus récente** (voir le champ `engines` dans `package.json`)
+- Node.js **22.13 ou version plus récente** (voir le champ `engines` dans `package.json`)
 - Un broker MQTT accessible depuis la machine qui exécute Daikin2MQTT
 - Une application Daikin Developer Portal avec un **Client ID**, un **Client Secret** et une **Redirect URL**
 

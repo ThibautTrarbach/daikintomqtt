@@ -17,7 +17,7 @@ Daikin2MQTT integrates well with (almost) every home automation solution because
 
 ### Requirements
 
-- Node.js **20 or newer** (see the `engines` field in `package.json`)
+- Node.js **22.13 or newer** (see the `engines` field in `package.json`)
 - An MQTT broker reachable from the machine running Daikin2MQTT
 - A Daikin Developer Portal application with a **Client ID**, **Client Secret** and a **Redirect URL**
 

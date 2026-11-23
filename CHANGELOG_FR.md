@@ -26,6 +26,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ### Modifié
 
+- **Node.js ≥ 22.13 requis** (Node 20 en fin de vie ; 22.13 est le minimum de la chaîne d'outils ESLint 10)
 - Dépendances : retrait de `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` inutilisés (node-cron 4 embarque ses types) ; `reflect-metadata` déplacé dans `dependencies` (requis à l'exécution par les gateways) ; mises à jour `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
 - Plus de publication MQTT / commandes Jeedom pour les leaves Onecta `iconId` ; couverture via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (retrait de `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, cmds icône hydro/UI)
 
