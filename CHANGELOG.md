@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LAN: missing sensors (`-`) are no longer published as 0 °C / 0 %
 - Local-only: unreachable modules at startup are retried every `probeIntervalMinutes` instead of being dropped until restart
 - Local-only: devices kept in memory (no longer disappear after the 3 h cache TTL) and MQTT `/set` routing finds them right after a cloud poll
+- Local-only: gateways no longer rebuilt on every cloud poll (gateway cache kept for persistent local devices)
+- Fatal errors (`invalid_grant`, authentication failure, authorization timeout, missing credentials, startup error) now stop the daemon through the same graceful shutdown as SIGINT/SIGTERM (timers, cron, WebSocket, MQTT) instead of an abrupt `process.exit`
 
 ### Security
 

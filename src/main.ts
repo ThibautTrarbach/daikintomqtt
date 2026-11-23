@@ -13,7 +13,7 @@ import {clearPostActionTimer} from "./modules/actionRefresh";
 import {pausePolling} from "./modules/cron";
 import {disableDaikinWebSocket} from "./modules/daikin";
 import {disconnectMqttClient} from "./modules/mqttLifecycle";
-import {beginShutdown, isShuttingDown} from "./modules/shutdown";
+import {beginShutdown, isShuttingDown, requestShutdown, setShutdownHandler} from "./modules/shutdown";
 import {getTokenFilePath} from "./modules/tokenPaths";
 import {cleanupLegacyNewConfigDir} from "./modules/paths";
 import {createCache} from "cache-manager";
@@ -34,6 +34,29 @@ import { setTimeout } from "timers/promises";
 		global.logger.debug("[main.ts] => Cache initialized");
 		global.logger.debug(`[main.ts] => Data directory: ${global.datadir}`);
 		cleanupLegacyNewConfigDir();
+
+		// Graceful shutdown used by signals and by fatal errors (auth failure, invalid token, …)
+		setShutdownHandler(async (code, reason) => {
+			global.logger.info(`[main.ts] => Shutting down (${reason}, exit code ${code})...`);
+			clearPostActionTimer();
+			clearPendingCommands();
+			clearGatewayCache();
+			pausePolling();
+			stopCronTasks();
+			try {
+				await disableDaikinWebSocket();
+			} catch (e) {
+				global.logger.debug(`[main.ts] => WebSocket shutdown: ${e instanceof Error ? e.message : String(e)}`);
+			}
+			try {
+				await disconnectMqttClient(true);
+			} catch (e) {
+				global.logger.debug(`[main.ts] => MQTT shutdown: ${e instanceof Error ? e.message : String(e)}`);
+			}
+		});
+		process.on('SIGINT', () => { void requestShutdown(0, 'SIGINT'); });
+		process.on('SIGTERM', () => { void requestShutdown(0, 'SIGTERM'); });
+
 		global.logger.info("[main.ts] => Starting DaikinToMQTT");
 
 		// Load configuration
@@ -60,28 +83,6 @@ import { setTimeout } from "timers/promises";
 
 		global.logger.info("[main.ts] => DaikinToMQTT started successfully!");
 
-		const shutdown = async (signal: string) => {
-			global.logger.info(`[main.ts] => ${signal} received, shutting down gracefully...`);
-			beginShutdown();
-			clearPostActionTimer();
-			clearPendingCommands();
-			clearGatewayCache();
-			pausePolling();
-			stopCronTasks();
-			try {
-				await disableDaikinWebSocket();
-			} catch (e) {
-				global.logger.debug(`[main.ts] => WebSocket shutdown: ${e instanceof Error ? e.message : String(e)}`);
-			}
-			try {
-				await disconnectMqttClient(true);
-			} catch (e) {
-				global.logger.debug(`[main.ts] => MQTT shutdown: ${e instanceof Error ? e.message : String(e)}`);
-			}
-			process.exit(0);
-		};
-		process.on('SIGINT', () => { void shutdown('SIGINT'); });
-		process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
 		process.on('unhandledRejection', (reason) => {
 			const message = reason instanceof Error ? reason.message : String(reason);
 			if (isShuttingDown() && message.includes('client disconnecting')) {
@@ -132,13 +133,11 @@ import { setTimeout } from "timers/promises";
 			} else {
 				log.warn(`[main.ts] => Token file does not exist: ${tokenPath}`);
 			}
-			
-			process.exit(1);
 		} catch (e) {
 			log.error(`[main.ts] => Error deleting token: ${e instanceof Error ? e.message : String(e)}`);
 			log.error(`[main.ts] => Please manually delete the file: ${getTokenFilePath()}`);
-			process.exit(1);
 		}
+		await requestShutdown(1, 'invalid_grant at startup');
 	} 
 	// Handle authorization timeout
 	else if ((error instanceof Error && error.message.includes("Authorization time out")) || 
@@ -156,9 +155,10 @@ import { setTimeout } from "timers/promises";
 		}
 		
 		log.error('[main.ts] => Please restart DaikinToMQTT and try again.');
+		// Let the retained system bridge state reach the broker before disconnecting
 		await setTimeout(5000);
-		process.exit(1);
-	} 
+		await requestShutdown(1, 'authorization timeout at startup');
+	}
 	// Other errors
 	else {
 		log.error(`[main.ts] => Unhandled error: ${error instanceof Error ? error.message : String(error)}`);
@@ -171,8 +171,8 @@ import { setTimeout } from "timers/promises";
 				}
 			});
 		}
-		
-		process.exit(1);
+
+		await requestShutdown(1, 'startup error');
 	}
 })
 

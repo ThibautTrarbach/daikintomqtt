@@ -28,7 +28,7 @@ import { getTokenFilePath } from "./tokenPaths";
 import { DEVICE_CACHE_TTL_MS } from "./constants";
 import { setMqttRepublishHandler } from "./mqtt";
 import { AuthenticationError } from "./errorHandler";
-import { beginShutdown, isShuttingDown } from "./shutdown";
+import { beginShutdown, isShuttingDown, requestShutdown } from "./shutdown";
 import {
 	attachLocalToCloudDevices,
 	getDeviceLocalMeta,
@@ -101,7 +101,43 @@ async function handleAuthorizationTimeoutShutdown(context: string): Promise<neve
 	}
 
 	logger.error('[daikin.ts] => Please restart DaikinToMQTT and try again.');
-	process.exit(1);
+	await requestShutdown(1, `authorization timeout (${context})`);
+	throw new AuthenticationError('Authorization timeout');
+}
+
+/**
+ * Invalid refresh token: delete the token file, flag the system bridge so Jeedom
+ * asks for a new authorization, then stop the daemon gracefully.
+ */
+async function handleInvalidGrantShutdown(context: string): Promise<never> {
+	try {
+		logger.error(`[daikin.ts] => Invalid token detected (invalid_grant) in ${context}, deleting old token and shutting down`);
+		const tokenPath = getTokenFilePath();
+
+		if (fs.existsSync(tokenPath)) {
+			fs.unlinkSync(tokenPath);
+			logger.info(`[daikin.ts] => Token file deleted: ${tokenPath}`);
+		} else {
+			logger.warn(`[daikin.ts] => Token file does not exist: ${tokenPath}`);
+		}
+
+		try {
+			await updateSystemBridge(null, [], {
+				authorizationRequest: true,
+				authorizationTimeout: false
+			});
+		} catch (bridgeError) {
+			logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
+		}
+
+		logger.error('[daikin.ts] => Token deleted. Shutting down daemon. Please restart the application to trigger a new authorization request.');
+	} catch (deleteError) {
+		logger.error(`[daikin.ts] => Error deleting token: ${deleteError instanceof Error ? deleteError.message : String(deleteError)}`);
+		logger.error(`[daikin.ts] => Please manually delete the file: ${getTokenFilePath()}`);
+	}
+
+	await requestShutdown(1, `invalid_grant (${context})`);
+	throw new AuthenticationError('invalid_grant');
 }
 
 interface PendingCommand {
@@ -188,11 +224,13 @@ async function loadDaikinAPI() {
 	if (authMode === AUTH_MODE_MOBILE_APP) {
 		if (!config.daikin.email || !config.daikin.password) {
 			logger.error('[daikin.ts] => Please set daikin.email and daikin.password for mobile_app auth mode');
-			process.exit(0);
+			await requestShutdown(0, 'missing mobile_app credentials');
+			return;
 		}
 	} else if (!config.daikin.clientID || !config.daikin.clientSecret) {
 		logger.error('[daikin.ts] => Please set the clientID and clientSecret in the settings files');
-		process.exit(0);
+		await requestShutdown(0, 'missing developer_portal credentials');
+		return;
 	}
 
 	/** Start Daikin Client **/
@@ -320,39 +358,11 @@ async function loadDaikinAPI() {
 		}
 		// Handle invalid_grant error (invalid token) - delete token and exit
 		else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || (error as any)?.error === "invalid_grant") {
-			try {
-				logger.error('[daikin.ts] => Invalid token detected (invalid_grant), deleting old token and shutting down');
-				const tokenPath = getTokenFilePath();
-				
-				if (fs.existsSync(tokenPath)) {
-					fs.unlinkSync(tokenPath);
-					logger.info(`[daikin.ts] => Token file deleted: ${tokenPath}`);
-				} else {
-					logger.warn(`[daikin.ts] => Token file does not exist: ${tokenPath}`);
-				}
-				
-				// Update system bridge to indicate token was deleted
-				try {
-					await updateSystemBridge(null, [], {
-						authorizationRequest: true,
-						authorizationTimeout: false
-					});
-				} catch (bridgeError) {
-					logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
-				}
-				
-				logger.error('[daikin.ts] => Token deleted. Shutting down daemon. Please restart the application to trigger a new authorization request.');
-			} catch (e) {
-				logger.error(`[daikin.ts] => Error deleting token: ${e instanceof Error ? e.message : String(e)}`);
-				logger.error(`[daikin.ts] => Please manually delete the file: ${getTokenFilePath()}`);
-			}
-			
-			// Exit the daemon
-			process.exit(1);
+			await handleInvalidGrantShutdown('error handler');
 		} else if (isAuthFailure(error)) {
 			logger.error(`[daikin.ts] => Daikin client authentication error: ${errorMessage}`);
 			logger.error('[daikin.ts] => Shutting down daemon due to authentication failure.');
-			process.exit(1);
+			await requestShutdown(1, 'authentication failure');
 		}
 	});
 
@@ -1144,16 +1154,19 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 				// Cache with TTL of 3 hours (10800000 milliseconds)
 				await cache.set('devices', freshDevices, DEVICE_CACHE_TTL_MS);
 				
-				// Invalidate individual device caches to ensure consistency
+				// Invalidate individual device caches to ensure consistency.
+				// Local-only devices are persistent objects (not returned by the cloud): keep their gateways.
+				const localOnlyIds = new Set(getLocalOnlyDevices().map((d) => d.getId()));
 				if (devices && devices.length) {
-					logger.debug(`[daikin.ts] => Invalidating cache for ${devices.length} previous device(s)`);
-					for (const dev of devices) {
+					const previousCloud = devices.filter((dev) => !localOnlyIds.has(dev.getId()));
+					logger.debug(`[daikin.ts] => Invalidating cache for ${previousCloud.length} previous cloud device(s)`);
+					for (const dev of previousCloud) {
 						await cache.del(`device_${dev.getId()}`);
 						gatewayCache.delete(dev.getId());
 					}
 				}
 
-				const freshIds = new Set(freshDevices.map((d) => d.getId()));
+				const freshIds = new Set([...freshDevices.map((d) => d.getId()), ...localOnlyIds]);
 				for (const cachedId of gatewayCache.keys()) {
 					if (!freshIds.has(cachedId)) {
 						gatewayCache.delete(cachedId);
@@ -1177,35 +1190,7 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 				}
 				// Handle invalid_grant error (invalid token) - delete token and exit
 				else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || (cloudError as any)?.error === "invalid_grant") {
-					try {
-						logger.error('[daikin.ts] => Invalid token detected (invalid_grant) in getDevices, deleting old token and shutting down');
-						const tokenPath = getTokenFilePath();
-						
-						if (fs.existsSync(tokenPath)) {
-							fs.unlinkSync(tokenPath);
-							logger.info(`[daikin.ts] => Token file deleted: ${tokenPath}`);
-						} else {
-							logger.warn(`[daikin.ts] => Token file does not exist: ${tokenPath}`);
-						}
-						
-						// Update system bridge to indicate token was deleted
-						try {
-							await updateSystemBridge(null, [], {
-								authorizationRequest: true,
-								authorizationTimeout: false
-							});
-						} catch (bridgeError) {
-							logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
-						}
-						
-						logger.error('[daikin.ts] => Token deleted. Shutting down daemon. Please restart the application to trigger a new authorization request.');
-					} catch (deleteError) {
-						logger.error(`[daikin.ts] => Error deleting token: ${deleteError instanceof Error ? deleteError.message : String(deleteError)}`);
-						logger.error(`[daikin.ts] => Please manually delete the file: ${getTokenFilePath()}`);
-					}
-					
-					// Exit the daemon
-					process.exit(1);
+					await handleInvalidGrantShutdown('getDevices');
 				}
 				
 				logger.error(`[daikin.ts] => Error retrieving devices from cloud: ${errorMessage}`);

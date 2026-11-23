@@ -18,6 +18,8 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 - LAN : les capteurs absents (`-`) ne sont plus publiés à 0 °C / 0 %
 - Local-only : un module injoignable au démarrage est retenté toutes les `probeIntervalMinutes` au lieu d'être ignoré jusqu'au redémarrage
 - Local-only : appareils conservés en mémoire (ne disparaissent plus après le TTL cache de 3 h) et routage MQTT `/set` immédiat après un poll cloud
+- Local-only : les gateways ne sont plus reconstruites à chaque poll cloud (cache gateway conservé pour les appareils locaux persistants)
+- Les erreurs fatales (`invalid_grant`, échec d'authentification, timeout d'autorisation, identifiants manquants, erreur de démarrage) arrêtent désormais le démon via le même arrêt propre que SIGINT/SIGTERM (timers, cron, WebSocket, MQTT) au lieu d'un `process.exit` brutal
 
 ### Sécurité
 
