@@ -19,8 +19,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Local-only: unreachable modules at startup are retried every `probeIntervalMinutes` instead of being dropped until restart
 - Local-only: devices kept in memory (no longer disappear after the 3 h cache TTL) and MQTT `/set` routing finds them right after a cloud poll
 
+### Security
+
+- Removed the abandoned `ip` package (unpatched SSRF advisory); OIDC callback host detection reimplemented with `os.networkInterfaces()` (same result: first private LAN IPv4, else 127.0.0.1)
+- Lockfile refresh: `socks` 2.8.11 / `ip-address` 10.7.6 (via `mqtt`) and `diff` 4.0.4 (via `ts-node`) — `yarn audit` reports 0 vulnerabilities
+
 ### Changed
 
+- Dependencies: removed unused `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` (node-cron 4 ships its own types); `reflect-metadata` moved to `dependencies` (required at runtime by gateways); bumped `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
 - Stop publishing Onecta `iconId` leaves over MQTT / Jeedom commands; cover them via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (removed `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, hydro/UI icon cmds)
 
 ### Added

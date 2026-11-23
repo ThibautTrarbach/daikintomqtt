@@ -19,8 +19,14 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 - Local-only : un module injoignable au démarrage est retenté toutes les `probeIntervalMinutes` au lieu d'être ignoré jusqu'au redémarrage
 - Local-only : appareils conservés en mémoire (ne disparaissent plus après le TTL cache de 3 h) et routage MQTT `/set` immédiat après un poll cloud
 
+### Sécurité
+
+- Suppression du paquet abandonné `ip` (alerte SSRF sans correctif) ; détection de l'adresse du callback OIDC réimplémentée avec `os.networkInterfaces()` (même résultat : première IPv4 privée du LAN, sinon 127.0.0.1)
+- Rafraîchissement du lockfile : `socks` 2.8.11 / `ip-address` 10.7.6 (via `mqtt`) et `diff` 4.0.4 (via `ts-node`) — `yarn audit` : 0 vulnérabilité
+
 ### Modifié
 
+- Dépendances : retrait de `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` inutilisés (node-cron 4 embarque ses types) ; `reflect-metadata` déplacé dans `dependencies` (requis à l'exécution par les gateways) ; mises à jour `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
 - Plus de publication MQTT / commandes Jeedom pour les leaves Onecta `iconId` ; couverture via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (retrait de `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, cmds icône hydro/UI)
 
 ### Ajouté

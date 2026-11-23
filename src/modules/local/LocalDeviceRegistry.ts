@@ -188,7 +188,8 @@ export class LocalDeviceRegistry {
 		binding.lastProbeOk = ok;
 		binding.lastProbeAt = Date.now();
 		if (binding.accessMode === 'local') {
-			binding.controlPath = ok ? 'local' : 'local';
+			// local-only devices have no cloud path: always local
+			binding.controlPath = 'local';
 			return;
 		}
 		binding.controlPath = ok ? 'local' : 'degraded_cloud';

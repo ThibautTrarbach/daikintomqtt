@@ -13,6 +13,7 @@ There is **no single `npm test` command**. Tests are run individually or in docu
 | `device-ws-update.test.ts` | `npx ts-node` | No | WebSocket merge on nested characteristics |
 | `localLan.test.ts` | `npx ts-node` | No | LAN parse, model whitelist, DOC ↔ cloud mapper, local config validation |
 | `localTransport.test.ts` | `npx ts-node` | No | LAN transport: budget-gated cloud fallback, idempotent attach, write queue, local-only retry |
+| `lanAddress.test.ts` | `npx ts-node` | No | OIDC callback host address (private LAN IPv4 detection) |
 | `apiCoverageAudit.test.js` | `node` | **Yes** (`dist/`) | Full API coverage audit per gateway model |
 
 ### Integration tests (`test/integration/`)
@@ -38,6 +39,7 @@ npx ts-node test/unit/supportMetadata.test.ts
 npx ts-node test/unit/device-ws-update.test.ts
 npx ts-node test/unit/localLan.test.ts
 npx ts-node test/unit/localTransport.test.ts
+npx ts-node test/unit/lanAddress.test.ts
 
 # Coverage audit (requires compiled dist/)
 npm run build
