@@ -11,6 +11,8 @@ There is **no single `npm test` command**. Tests are run individually or in docu
 | `modelResolver.test.ts` | `npx ts-node` | No | `resolveGatewayModel()` patterns |
 | `supportMetadata.test.ts` | `npx ts-node` | No | Support fields, redaction, sync |
 | `device-ws-update.test.ts` | `npx ts-node` | No | WebSocket merge on nested characteristics |
+| `localLan.test.ts` | `npx ts-node` | No | LAN parse, model whitelist, DOC ↔ cloud mapper, local config validation |
+| `localTransport.test.ts` | `npx ts-node` | No | LAN transport: budget-gated cloud fallback, idempotent attach, write queue, local-only retry |
 | `apiCoverageAudit.test.js` | `node` | **Yes** (`dist/`) | Full API coverage audit per gateway model |
 
 ### Integration tests (`test/integration/`)
@@ -34,6 +36,8 @@ There is **no single `npm test` command**. Tests are run individually or in docu
 npx ts-node test/unit/modelResolver.test.ts
 npx ts-node test/unit/supportMetadata.test.ts
 npx ts-node test/unit/device-ws-update.test.ts
+npx ts-node test/unit/localLan.test.ts
+npx ts-node test/unit/localTransport.test.ts
 
 # Coverage audit (requires compiled dist/)
 npm run build
@@ -101,6 +105,7 @@ In `apiCoverageAudit.ts` — allowlist of API-settable keys that are intentional
 | New model / modelResolver | Above + `npx ts-node test/unit/modelResolver.test.ts` |
 | Support metadata / debug report | `npx ts-node test/unit/supportMetadata.test.ts` |
 | WebSocket update logic | `npx ts-node test/unit/device-ws-update.test.ts` |
+| Local LAN control | `npx ts-node test/unit/localLan.test.ts` + `npx ts-node test/unit/localTransport.test.ts` |
 | OAuth / auth changes | `npm run test:oauth` |
 | Config validation | Manual invalid config startup + `npm run build` |
 | Any TS change | `npm run build` (noEmitOnError: true) |
@@ -112,6 +117,6 @@ GitHub Actions workflows (`.github/workflows/build-*.yml`) run **`yarn build` on
 ## Adding a new unit test
 
 1. Create `test/unit/myFeature.test.ts`
-2. Use Node assert or plain throw-on-failure pattern (match existing tests)
+2. Use Node assert or plain throw-on-failure pattern (match existing tests). If the code under test uses globals (`config`, `logger`, `cache`), add `/// <reference path="../../src/global.d.ts" />` and stub them before imports
 3. For gateway tests requiring compiled code, use `.js` and import from `dist/` like `apiCoverageAudit.test.js`
 4. Document the run command in this file if it becomes a recurring check

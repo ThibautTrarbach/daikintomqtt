@@ -16,6 +16,7 @@ import {
 	cloudModeToDoc,
 	docFanToCloud,
 	cloudFanToDoc,
+	buildLanDeviceDescription,
 } from '../../src/modules/local/LanMapper';
 import { validateDaikinConfig } from '../../src/modules/configValidator';
 import { resolveLocalConfig } from '../../src/modules/local/localMode';
@@ -100,6 +101,114 @@ function assertEqual(actual: unknown, expected: unknown, msg: string): void {
 		value: 'on',
 	});
 	assert(unmapped === null, 'powerfulMode not on LAN → null (cloud fallback)');
+}
+
+// --- mode change restores per-mode setpoint memory (dt{mode}/dh{mode}) ---
+{
+	const fanOnlyControl = {
+		pow: '1', mode: '6', stemp: '--', shum: '--', f_rate: 'A', f_dir: '0',
+		dt1: '25.0', dt2: 'M', dt3: '26.0', dt4: '21.0', dh1: 'AUTO', dh2: '50', dh3: '0', dh4: '0',
+	};
+	const toCooling = applyCloudWriteToLanControl(fanOnlyControl, {
+		managementPoint: 'climateControl',
+		dataPoint: 'operationMode',
+		value: 'cooling',
+	});
+	assertEqual(toCooling?.mode, '3', 'fanOnly → cooling sets mode 3');
+	assertEqual(toCooling?.stemp, '26.0', 'fanOnly → cooling uses dt3 setpoint (not "--")');
+	assertEqual(toCooling?.shum, '0', 'fanOnly → cooling uses dh3 humidity');
+
+	const toDry = applyCloudWriteToLanControl(fanOnlyControl, {
+		managementPoint: 'climateControl',
+		dataPoint: 'operationMode',
+		value: 'dry',
+	});
+	assertEqual(toDry?.stemp, 'M', 'fanOnly → dry uses dt2');
+	assertEqual(toDry?.shum, '50', 'fanOnly → dry uses dh2');
+
+	const noMemory = applyCloudWriteToLanControl(
+		{ pow: '1', mode: '6', stemp: '--', shum: '--', f_rate: 'A', f_dir: '0' },
+		{ managementPoint: 'climateControl', dataPoint: 'operationMode', value: 'heating' },
+	);
+	assert(
+		noMemory !== null && Number.isFinite(Number(noMemory.stemp)),
+		`fanOnly → heating without dt4 falls back to a numeric stemp (got ${noMemory?.stemp})`,
+	);
+	assert(
+		noMemory !== null && noMemory.shum !== '--',
+		`fanOnly → heating without dh4 does not send shum "--" (got ${noMemory?.shum})`,
+	);
+
+	const coolingToFan = applyCloudWriteToLanControl(
+		{ pow: '1', mode: '3', stemp: '24.0', shum: '0', f_rate: 'A', f_dir: '0' },
+		{ managementPoint: 'climateControl', dataPoint: 'operationMode', value: 'fanOnly' },
+	);
+	assertEqual(coolingToFan?.stemp, '--', 'cooling → fanOnly without dt6 sends stemp "--"');
+	assertEqual(coolingToFan?.shum, '--', 'cooling → fanOnly without dh6 sends shum "--"');
+}
+
+// --- fan currentMode "fixed" from auto/quiet must pick a real speed ---
+{
+	const autoFan = { pow: '1', mode: '3', stemp: '24.0', shum: '0', f_rate: 'A', f_dir: '0' };
+	const fixed = applyCloudWriteToLanControl(autoFan, {
+		managementPoint: 'climateControl',
+		dataPoint: 'fanControl',
+		dataPointPath: '/operationModes/cooling/fanSpeed/currentMode',
+		value: 'fixed',
+	});
+	assert(fixed !== null && fixed.f_rate !== 'A' && fixed.f_rate !== 'B', `auto → fixed changes f_rate (got ${fixed?.f_rate})`);
+	assertEqual(docFanToCloud(fixed?.f_rate).mode, 'fixed', 'auto → fixed decodes as fixed');
+
+	const withMemory = applyCloudWriteToLanControl(
+		{ ...autoFan, f_rate: 'B', dfr3: '6' },
+		{
+			managementPoint: 'climateControl',
+			dataPoint: 'fanControl',
+			dataPointPath: '/operationModes/cooling/fanSpeed/currentMode',
+			value: 'fixed',
+		},
+	);
+	assertEqual(withMemory?.f_rate, '6', 'quiet → fixed reuses dfr{mode} memory when numeric');
+}
+
+// --- setpoint write for another mode must not overwrite current stemp ---
+{
+	const heating = { pow: '1', mode: '4', stemp: '21.0', shum: '0', f_rate: 'A', f_dir: '0' };
+	const otherMode = applyCloudWriteToLanControl(heating, {
+		managementPoint: 'climateControl',
+		dataPoint: 'temperatureControl',
+		dataPointPath: '/operationModes/cooling/setpoints/roomTemperature',
+		value: 26,
+	});
+	assert(otherMode === null || otherMode.stemp === '21.0', `cooling setpoint while heating keeps stemp 21.0 (got ${otherMode?.stemp})`);
+
+	const sameMode = applyCloudWriteToLanControl(heating, {
+		managementPoint: 'climateControl',
+		dataPoint: 'temperatureControl',
+		dataPointPath: '/operationModes/heating/setpoints/roomTemperature',
+		value: 22.5,
+	});
+	assertEqual(sameMode?.stemp, '22.5', 'heating setpoint while heating writes stemp');
+}
+
+// --- missing LAN sensors are not published as 0 ---
+{
+	const climate = mapLanToClimateState(
+		{ pow: '1', mode: '3', stemp: '24.0', shum: '0', f_rate: 'A', f_dir: '0' },
+		{ htemp: '22.0', otemp: '-', hhum: '-' },
+	);
+	const desc = buildLanDeviceDescription({
+		deviceId: 'local-aabbccddeeff',
+		name: 'Test',
+		modelInfo: 'BRP069A42',
+		ipAddress: '192.168.1.50',
+		climate,
+	}) as any;
+	const cc = desc.managementPoints.find((mp: any) => mp.embeddedId === 'climateControl');
+	const sensors = cc.sensoryData.value;
+	assertEqual(sensors.roomTemperature?.value, 22, 'roomTemperature published when present');
+	assert(sensors.outdoorTemperature === undefined, 'missing otemp not published as 0');
+	assert(sensors.humidity === undefined, 'missing hhum not published as 0');
 }
 
 // --- pollIntervalSeconds default / bounds ---

@@ -1,3 +1,4 @@
+import type { DaikinCloudDevice } from '../../daikin-cloud';
 import type { ConfigDaikinLocal, DeviceAccessMode, DeviceControlPath } from '../../types';
 import { isLanCompatibleModel } from './LanCompatibility';
 import { LocalHttpClient } from './LocalHttpClient';
@@ -29,8 +30,12 @@ export class LocalDeviceRegistry {
 	private hybrid = new Map<string, LocalBinding>();
 	/** local-{mac} → binding */
 	private localOnly = new Map<string, LocalBinding>();
-	/** configured local-only IPs not yet probed */
+	/** configured local-only IPs not yet created (unreachable ones stay here for retry) */
 	private pendingLocalIps: string[] = [];
+	/** pending IP → timestamp of last failed creation attempt */
+	private pendingAttemptAt = new Map<string, number>();
+	/** local-{mac} → device object (kept in memory for the daemon lifetime, no cache TTL) */
+	private localOnlyDevices = new Map<string, DaikinCloudDevice>();
 
 	constructor(localConfig: ConfigDaikinLocal | undefined) {
 		this.enabled = localConfig?.enabled === true;
@@ -76,8 +81,29 @@ export class LocalDeviceRegistry {
 		return [...this.pendingLocalIps];
 	}
 
+	/** Pending IPs never attempted, or whose last failed attempt is older than probeIntervalMs. */
+	getDuePendingLocalIps(now: number = Date.now()): string[] {
+		return this.pendingLocalIps.filter((ip) => {
+			const last = this.pendingAttemptAt.get(ip);
+			return last === undefined || now - last >= this.probeIntervalMs;
+		});
+	}
+
+	markPendingAttemptFailed(ip: string, now: number = Date.now()): void {
+		this.pendingAttemptAt.set(ip, now);
+	}
+
 	clearPendingLocalIp(ip: string): void {
 		this.pendingLocalIps = this.pendingLocalIps.filter((x) => x !== ip);
+		this.pendingAttemptAt.delete(ip);
+	}
+
+	addLocalOnlyDevice(device: DaikinCloudDevice): void {
+		this.localOnlyDevices.set(device.getId(), device);
+	}
+
+	getLocalOnlyDeviceObjects(): DaikinCloudDevice[] {
+		return Array.from(this.localOnlyDevices.values());
 	}
 
 	registerLocalOnly(binding: LocalBinding): void {

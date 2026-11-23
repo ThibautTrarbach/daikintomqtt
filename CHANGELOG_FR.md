@@ -9,6 +9,15 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 ### Corrigé
 
 - BRP069B4x : mapping `indoorUnit/name` (`_indoorUnitName`) et couverture `indoorUnit/iconId` en EXTRA audit-only (couverture statique complète)
+- LAN : le poller LAN ne bascule plus sur Onecta pour un appareil hybride injoignable ; les autres replis cloud respectent le budget API et sont suspendus jusqu'au prochain reprobe (`probeIntervalMinutes`)
+- LAN : transport attaché une seule fois par appareil (plus d'empilement de wrappers / timeouts et probes répétés sur cache)
+- LAN : écritures sérialisées par la file d'écriture par appareil et construites depuis un `get_control_info` frais (plus d'écriture concurrente perdue ni d'annulation d'un réglage fait à la télécommande IR)
+- LAN : passage ventilation/déshumidification → chaud/froid avec les consignes mémorisées par mode (`dt{mode}`/`dh{mode}`) au lieu de `--`/`M` (`PARAM NG`)
+- LAN : le mode ventilateur `fixed` depuis auto/silencieux applique une vraie vitesse (mémoire `dfr{mode}`, défaut 3)
+- LAN : une consigne écrite pour un autre mode ne remplace plus la consigne du mode actif (repli cloud)
+- LAN : les capteurs absents (`-`) ne sont plus publiés à 0 °C / 0 %
+- Local-only : un module injoignable au démarrage est retenté toutes les `probeIntervalMinutes` au lieu d'être ignoré jusqu'au redémarrage
+- Local-only : appareils conservés en mémoire (ne disparaissent plus après le TTL cache de 3 h) et routage MQTT `/set` immédiat après un poll cloud
 
 ### Modifié
 

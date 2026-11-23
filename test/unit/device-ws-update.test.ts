@@ -3,6 +3,8 @@
  * Run: npx ts-node test/unit/device-ws-update.test.ts
  */
 
+/// <reference path="../../src/global.d.ts" />
+
 import * as assert from 'node:assert/strict';
 import { DaikinCloudDevice } from '../../src/daikin-cloud/device';
 import type { OnectaClient } from '../../src/daikin-cloud/onecta/oidc-client';

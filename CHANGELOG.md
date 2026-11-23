@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - BRP069B4x: map `indoorUnit/name` (`_indoorUnitName`) and cover `indoorUnit/iconId` via audit-only EXTRA (complete static coverage)
+- LAN: the LAN poller no longer falls back to Onecta for unreachable hybrid devices; other cloud fallbacks are gated by the API budget and skipped until the next reprobe (`probeIntervalMinutes`)
+- LAN: transport attached once per device (no stacked wrappers / repeated timeouts and probes on cache hits)
+- LAN: writes go through the per-device write queue and are built from fresh `get_control_info` (no lost concurrent writes, no revert of IR-remote changes)
+- LAN: switching from fan/dry to heat/cool restores per-mode setpoints (`dt{mode}`/`dh{mode}`) instead of sending `--`/`M` (`PARAM NG`)
+- LAN: fan mode `fixed` from auto/quiet now applies a real speed (`dfr{mode}` memory, default 3)
+- LAN: a setpoint write for another operation mode no longer overwrites the active mode setpoint (falls back to cloud)
+- LAN: missing sensors (`-`) are no longer published as 0 °C / 0 %
+- Local-only: unreachable modules at startup are retried every `probeIntervalMinutes` instead of being dropped until restart
+- Local-only: devices kept in memory (no longer disappear after the 3 h cache TTL) and MQTT `/set` routing finds them right after a cloud poll
 
 ### Changed
 

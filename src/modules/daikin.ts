@@ -36,8 +36,42 @@ import {
 	initLocalDeviceRegistry,
 	isLocalOnlyAuthMode,
 	loadLocalOnlyDevices,
+	mergeDeviceLists,
+	refreshDevicePreferLan,
 	resolveLocalConfig,
+	shouldTryLan,
+	updateDeviceFromLan,
+	type LocalDeviceRegistry,
 } from "./local";
+
+/** Set once per-device /set topics and the MQTT message handler are in place. */
+let deviceTopicsReady = false;
+
+/** Local-only devices live in the registry for the daemon lifetime (no cache TTL). */
+function getLocalOnlyDevices(): DaikinCloudDevice[] {
+	return getLocalDeviceRegistry()?.getLocalOnlyDeviceObjects() ?? [];
+}
+
+/** Cached cloud/merged list + local-only devices, deduplicated by id. */
+function withLocalOnlyDevices(devices: DaikinCloudDevice[] | undefined | null): DaikinCloudDevice[] {
+	return mergeDeviceLists(devices ?? [], getLocalOnlyDevices());
+}
+
+/**
+ * Create configured local-only devices that are due for a (re)try.
+ * Devices found after startup are subscribed and get their integration config generated.
+ */
+async function loadPendingLocalOnlyDevices(registry: LocalDeviceRegistry): Promise<DaikinCloudDevice[]> {
+	if (registry.getDuePendingLocalIps().length === 0) {
+		return [];
+	}
+	const newly = await loadLocalOnlyDevices(registry);
+	if (newly.length > 0 && deviceTopicsReady) {
+		subscribeDeviceSetTopics(newly);
+		await generateConfig(newly);
+	}
+	return newly;
+}
 
 function isAuthFailure(error: unknown): boolean {
 	if (error instanceof AuthenticationError) {
@@ -358,27 +392,26 @@ async function startDaikinAPI() {
 			logger.info("[daikin.ts] => Starting in local-only mode (no Onecta authentication)");
 			try {
 				devices = await getDevices(false, "startup_local_only");
+				// Subscribe even with no device yet: unreachable modules are retried by the LAN poller
+				await subscribeDevices(devices ?? []);
+				setMqttRepublishHandler(async () => {
+					const cachedDevices = await cache.get('devices') as DaikinCloudDevice[] | undefined;
+					const list = withLocalOnlyDevices(cachedDevices);
+					if (list.length) {
+						await sendDevice(list, false, 'mqtt_reconnect_republish');
+					}
+					await updateSystemBridge();
+				});
 				if (!devices || devices.length === 0) {
-					logger.warn("[daikin.ts] => No local devices found — check daikin.local.devices IPs");
+					logger.warn("[daikin.ts] => No local devices reachable yet — check daikin.local.devices IPs (retried every probeIntervalMinutes)");
 					await updateSystemBridge(null, []);
 					return;
 				}
 				logger.info(`[daikin.ts] => Found ${devices.length} local device(s)`);
-				await subscribeDevices(devices);
 				await generateConfig(devices);
 				await sendDevice(devices, false, "startup_initial_send");
 				await updateSystemBridge(null, devices);
 				logger.info("[daikin.ts] => Local-only Daikin API started successfully");
-				setMqttRepublishHandler(async () => {
-					const cachedDevices = await cache.get('devices') as DaikinCloudDevice[] | undefined;
-					const locals = (await cache.get('localOnlyDevices')) as DaikinCloudDevice[] | undefined;
-					const list = [...(cachedDevices ?? []), ...(locals ?? [])];
-					const byId = new Map(list.map((d) => [d.getId(), d]));
-					if (byId.size) {
-						await sendDevice(Array.from(byId.values()), false, 'mqtt_reconnect_republish');
-					}
-					await updateSystemBridge();
-				});
 			} catch (localError) {
 				logger.error(`[daikin.ts] => Local-only startup error: ${localError instanceof Error ? localError.message : String(localError)}`);
 				await updateSystemBridge(null, devices || []);
@@ -494,13 +527,18 @@ async function startDaikinAPI() {
  * Subscribes to MQTT topics for each Daikin device and for the system bridge,
  * and routes incoming MQTT messages to the appropriate handlers.
  */
-async function subscribeDevices(devices: DaikinCloudDevice[]) {
+function subscribeDeviceSetTopics(devices: DaikinCloudDevice[]) {
 	for (let dev of devices) {
 		let subscribeTopic = config.mqtt.topic + "/" + dev.getId() + "/set"
 		mqttClient.subscribe(subscribeTopic, function (err) {
 			if (!err) logger.info("[daikin.ts] => Subscribe to " + subscribeTopic)
 		})
 	}
+}
+
+async function subscribeDevices(devices: DaikinCloudDevice[]) {
+	subscribeDeviceSetTopics(devices);
+	deviceTopicsReady = true;
 
 	// Subscribe to Daikin2MQTT bridge set topic
 	const systemBridgeSetTopic = config.mqtt.topic + "/" + INSTANCE_ID + "/set"
@@ -562,7 +600,7 @@ async function subscribeDevices(devices: DaikinCloudDevice[]) {
 
 			const cachedDevices = await cache.get('devices') as DaikinCloudDevice[] | undefined;
 			const devicesList = (cachedDevices !== undefined && cachedDevices !== null)
-				? cachedDevices
+				? withLocalOnlyDevices(cachedDevices)
 				: await getDevices();
 
 			// Process messages for devices (exact topic match)
@@ -612,22 +650,21 @@ function isLanRefreshTarget(device: DaikinCloudDevice): boolean {
 }
 
 /**
- * Refresh LAN-capable devices (local / hybrid with IP) via updateData + MQTT publish.
- * Does not use Onecta canRefresh / API quota.
+ * Refresh LAN-capable devices (local / hybrid with IP) over LAN only + MQTT publish.
+ * Never falls back to the cloud, so it does not consume Onecta API quota.
+ * Also retries configured local-only modules that were unreachable so far.
  */
 async function refreshLocalDevices(reason: string = 'local_polling'): Promise<void> {
 	try {
-		const cloudOrMerged = (await cache.get('devices')) as DaikinCloudDevice[] | undefined;
-		const localOnly = (await cache.get('localOnlyDevices')) as DaikinCloudDevice[] | undefined;
-		const byId = new Map<string, DaikinCloudDevice>();
-		for (const d of cloudOrMerged ?? []) {
-			byId.set(d.getId(), d);
-		}
-		for (const d of localOnly ?? []) {
-			byId.set(d.getId(), d);
+		const registry = getLocalDeviceRegistry();
+		if (registry?.enabled) {
+			await loadPendingLocalOnlyDevices(registry);
 		}
 
-		const targets = Array.from(byId.values()).filter(isLanRefreshTarget);
+		const cloudOrMerged = (await cache.get('devices')) as DaikinCloudDevice[] | undefined;
+		const allDevices = withLocalOnlyDevices(cloudOrMerged);
+
+		const targets = allDevices.filter(isLanRefreshTarget);
 		if (targets.length === 0) {
 			logger.debug(`[daikin.ts] => refreshLocalDevices (${reason}): no LAN targets`);
 			return;
@@ -636,8 +673,12 @@ async function refreshLocalDevices(reason: string = 'local_polling'): Promise<vo
 		logger.info(`[daikin.ts] => refreshLocalDevices (${reason}): ${targets.length} device(s)`);
 		for (const device of targets) {
 			const deviceId = device.getId();
+			if (!shouldTryLan(device)) {
+				logger.debug(`[daikin.ts] => LAN refresh skipped for ${deviceId}: last probe failed, waiting for reprobe interval`);
+				continue;
+			}
 			try {
-				await device.updateData();
+				await updateDeviceFromLan(device);
 				await cache.set(`device_${deviceId}`, device, DEVICE_CACHE_TTL_MS);
 				const gateway = getModels(device);
 				await publishToMQTT(deviceId, JSON.stringify(gateway));
@@ -648,7 +689,6 @@ async function refreshLocalDevices(reason: string = 'local_polling'): Promise<vo
 			}
 		}
 
-		const allDevices = Array.from(byId.values());
 		await cache.set('devices', allDevices, DEVICE_CACHE_TTL_MS);
 		try {
 			await updateSystemBridge(null, allDevices);
@@ -671,10 +711,7 @@ async function refreshLocalDevices(reason: string = 'local_polling'): Promise<vo
 async function refreshSingleDevice(deviceId: string, reason: string): Promise<boolean> {
 	try {
 		const devices = await cache.get('devices') as DaikinCloudDevice[] | undefined;
-		const localOnly = (await cache.get('localOnlyDevices')) as DaikinCloudDevice[] | undefined;
-		const device =
-			devices?.find((dev) => dev.getId() === deviceId) ??
-			localOnly?.find((dev) => dev.getId() === deviceId);
+		const device = withLocalOnlyDevices(devices).find((dev) => dev.getId() === deviceId);
 		if (!device) {
 			return false;
 		}
@@ -685,7 +722,12 @@ async function refreshSingleDevice(deviceId: string, reason: string): Promise<bo
 		}
 
 		logger.info(`[daikin.ts] => Partial refresh for device ${deviceId} (reason: ${reason}${lanTarget ? ', LAN' : ''})`);
-		await device.updateData();
+		if (lanTarget) {
+			// LAN first; cloud fallback only if the budget allows it for this reason
+			await refreshDevicePreferLan(device, reason);
+		} else {
+			await device.updateData();
+		}
 		if (devices?.length) {
 			await cache.set('devices', devices, DEVICE_CACHE_TTL_MS);
 		}
@@ -996,28 +1038,14 @@ async function mergeLocalDevices(devices: DaikinCloudDevice[]): Promise<DaikinCl
 	}
 
 	await attachLocalToCloudDevices(devices, registry);
+	await loadPendingLocalOnlyDevices(registry);
 
-	let localOnly = (await cache.get('localOnlyDevices')) as DaikinCloudDevice[] | undefined;
-	const pending = registry.getPendingLocalIps();
-	if (pending.length > 0) {
-		const newly = await loadLocalOnlyDevices(registry);
-		const byId = new Map<string, DaikinCloudDevice>();
-		for (const d of localOnly ?? []) {
-			byId.set(d.getId(), d);
-		}
-		for (const d of newly) {
-			byId.set(d.getId(), d);
-		}
-		localOnly = Array.from(byId.values());
-		await cache.set('localOnlyDevices', localOnly, DEVICE_CACHE_TTL_MS);
+	const merged = withLocalOnlyDevices(devices);
+	const extras = merged.length - devices.length;
+	if (extras > 0) {
+		logger.info(`[daikin.ts] => Merged ${extras} local-only device(s)`);
 	}
-
-	const cloudIds = new Set(devices.map((d) => d.getId()));
-	const extras = (localOnly ?? []).filter((d) => !cloudIds.has(d.getId()));
-	if (extras.length > 0) {
-		logger.info(`[daikin.ts] => Merged ${extras.length} local-only device(s)`);
-	}
-	return [...devices, ...extras];
+	return merged;
 }
 
 /**
@@ -1132,7 +1160,10 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 					}
 				}
 				
-				return mergeLocalDevices(freshDevices);
+				// Cache the merged list so MQTT routing also finds local-only devices
+				const merged = await mergeLocalDevices(freshDevices);
+				await cache.set('devices', merged, DEVICE_CACHE_TTL_MS);
+				return merged;
 			} catch (cloudError) {
 				const errorMessage = cloudError instanceof Error ? cloudError.message : String(cloudError);
 				const errorString = String(cloudError);

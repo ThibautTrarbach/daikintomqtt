@@ -59,7 +59,10 @@ Two independent timers:
 - Targets: devices whose meta `accessMode` is `local` or `hybrid` and that have an IP (`getDeviceLocalMeta`).
 - `authMode: local`: only the LAN poller runs (no cloud cron, no energy-stats cloud cron).
 - Hybrid with cloud quota exhausted: cloud poller skips; **LAN poller keeps running**.
-- Post-action / single-device refresh: LAN-capable devices skip `canRefresh` so writes are not blocked by API budget.
+- The LAN poller is **LAN-only**: an unreachable hybrid device is not polled via Onecta by it, and is skipped until `probeIntervalMinutes` has elapsed since the failed probe.
+- Post-action / single-device refresh: LAN-capable devices try LAN first without `canRefresh`; the cloud fallback (hybrid) is only taken if `canRefresh(reason)` allows it.
+- Unreachable local-only IPs stay pending and are retried by the LAN poller every `probeIntervalMinutes` (new devices are subscribed and get their Jeedom/HA config on discovery).
+- LAN writes run inside `enqueueWriteForDevice` and re-read `get_control_info` before `set_control_info`.
 
 ## Behaviour
 
