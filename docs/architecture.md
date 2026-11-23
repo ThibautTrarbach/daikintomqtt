@@ -87,7 +87,7 @@ UnsupportedGateway  — fallback when dynamicFallback is false
 SystemBridge        — daemon status (not a Daikin device)
 ```
 
-### Model resolution (`src/modules/daikin.ts`)
+### Model resolution (`src/modules/gatewayFactory.ts`)
 
 ```
 detectGatewayModel(device)
@@ -149,7 +149,11 @@ Full topic/payload contract: [workflows/mqtt-contract.md](workflows/mqtt-contrac
 | `index.ts` | Barrel exports |
 | `config.ts` | Load and assign `global.config` from YAML |
 | `configValidator.ts` | Imperative config validation, `ConfigValidationError` |
-| `daikin.ts` | Cloud orchestration, gateway factory, MQTT subscribe, publish loop |
+| `daikin.ts` | Cloud/LAN orchestration, device list (`getDevices`), MQTT subscribe + command routing, publish loop |
+| `gatewayFactory.ts` | Model detection, static/Dynamic/Unsupported gateway instantiation, per-device gateway cache (`getModels`) |
+| `systemBridgePublisher.ts` | Build + publish the SystemBridge (rate limits, auth state, module list, budget, WS, next poll) |
+| `authFailure.ts` | Fatal auth errors: `invalid_grant` token cleanup, authorization timeout, graceful shutdown |
+| `shutdown.ts` | Shutdown flag + single exit path `requestShutdown(code, reason)` (graceful handler set by `main.ts`) |
 | `mqtt.ts` | MQTT client lifecycle and publish helpers |
 | `mqttLifecycle.ts` | Reconnect republish handler |
 | `logger.ts` | Winston setup (files + conditional console) |
@@ -165,7 +169,6 @@ Full topic/payload contract: [workflows/mqtt-contract.md](workflows/mqtt-contrac
 | `paths.ts` | Data path helpers, legacy `newConfig/` cleanup |
 | `tokenPaths.ts` | Token file path by auth mode |
 | `errorHandler.ts` | Typed errors, HTTP error categorization |
-| `shutdown.ts` | Global shutdown flag |
 
 ### `modules/gateway/`
 

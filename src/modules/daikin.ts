@@ -1,33 +1,24 @@
 import { resolve } from 'node:path';
-import {
-	BRP069A4x,
-	BRP069A61,
-	BRP069A62,
-	BRP069A78,
-	BRP069B4x,
-	BRP069C41,
-	BRP069C4x, BRP069C8x,
-	DynamicGateway,
-	UnsupportedGateway,
-	enrichDeviceSupport,
-	resolveGatewayModel,
-	applyGatewayEvents,
-	convertDaikinDevice,
-	SystemBridge
-} from "./gateway";
+import { applyGatewayEvents } from "./gateway";
 import {makeDefineFile} from "./converter";
 import {publishToMQTT} from "./mqtt";
 import {DaikinCloudController, DaikinCloudDevice} from "../daikin-cloud";
 import fs from "fs";
-import {Gateways, SupportStatus} from "../types";
 import {INSTANCE_ID} from "./instanceId";
-import {canRefresh, getBudgetStatus, getSkippedRefreshCount, getDefaultDailyQuotaLimit, getConfiguredAuthMode} from "./requestBudget";
+import {canRefresh} from "./requestBudget";
 import { AUTH_MODE_MOBILE_APP } from "../daikin-cloud/constants";
 import { getTokenFilePath } from "./tokenPaths";
 import { DEVICE_CACHE_TTL_MS } from "./constants";
 import { setMqttRepublishHandler } from "./mqtt";
-import { AuthenticationError } from "./errorHandler";
-import { beginShutdown, isShuttingDown, requestShutdown } from "./shutdown";
+import { isShuttingDown, requestShutdown } from "./shutdown";
+import { clearGatewayCache, deleteGatewayCacheEntry, getModels, pruneGatewayCache } from "./gatewayFactory";
+import { initializeSystemBridge, updateSystemBridge } from "./systemBridgePublisher";
+import {
+	failAuthStartup,
+	handleAuthorizationTimeoutShutdown,
+	handleInvalidGrantShutdown,
+	isAuthFailure,
+} from "./authFailure";
 import {
 	attachLocalToCloudDevices,
 	getDeviceLocalMeta,
@@ -72,86 +63,12 @@ async function loadPendingLocalOnlyDevices(registry: LocalDeviceRegistry): Promi
 	return newly;
 }
 
-function isAuthFailure(error: unknown): boolean {
-	if (error instanceof AuthenticationError) {
-		return true;
-	}
-	const message = error instanceof Error ? error.message : String(error);
-	return /invalid_grant|not authenticated|unauthorized \(401\)|login failed|token refresh failed|token expired|authentication failed|registration completion failed|failed to get authorization code|failed to get oidc context|authorization error/i.test(message);
-}
-
-function failAuthStartup(message: string): never {
-	logger.error(message);
-	logger.error('[daikin.ts] => Shutting down daemon due to authentication failure.');
-	throw new AuthenticationError(message);
-}
-
-async function handleAuthorizationTimeoutShutdown(context: string): Promise<never> {
-	beginShutdown();
-	logger.error(`[daikin.ts] => Authorization timeout detected in ${context}. Shutting down daemon.`);
-
-	try {
-		await updateSystemBridge(null, [], {
-			authorizationTimeout: true
-		});
-		logger.info('[daikin.ts] => System bridge updated with timeout state');
-	} catch (bridgeError) {
-		logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
-	}
-
-	logger.error('[daikin.ts] => Please restart DaikinToMQTT and try again.');
-	await requestShutdown(1, `authorization timeout (${context})`);
-	throw new AuthenticationError('Authorization timeout');
-}
-
-/**
- * Invalid refresh token: delete the token file, flag the system bridge so Jeedom
- * asks for a new authorization, then stop the daemon gracefully.
- */
-async function handleInvalidGrantShutdown(context: string): Promise<never> {
-	try {
-		logger.error(`[daikin.ts] => Invalid token detected (invalid_grant) in ${context}, deleting old token and shutting down`);
-		const tokenPath = getTokenFilePath();
-
-		if (fs.existsSync(tokenPath)) {
-			fs.unlinkSync(tokenPath);
-			logger.info(`[daikin.ts] => Token file deleted: ${tokenPath}`);
-		} else {
-			logger.warn(`[daikin.ts] => Token file does not exist: ${tokenPath}`);
-		}
-
-		try {
-			await updateSystemBridge(null, [], {
-				authorizationRequest: true,
-				authorizationTimeout: false
-			});
-		} catch (bridgeError) {
-			logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
-		}
-
-		logger.error('[daikin.ts] => Token deleted. Shutting down daemon. Please restart the application to trigger a new authorization request.');
-	} catch (deleteError) {
-		logger.error(`[daikin.ts] => Error deleting token: ${deleteError instanceof Error ? deleteError.message : String(deleteError)}`);
-		logger.error(`[daikin.ts] => Please manually delete the file: ${getTokenFilePath()}`);
-	}
-
-	await requestShutdown(1, `invalid_grant (${context})`);
-	throw new AuthenticationError('invalid_grant');
-}
-
 interface PendingCommand {
 	payload: Record<string, unknown>;
 	timer: NodeJS.Timeout;
 }
 
 const pendingCommands = new Map<string, PendingCommand>();
-const gatewayCache = new Map<string, {
-	model: string;
-	gateway: Gateways;
-	supportStatus: SupportStatus;
-	gatewayModelRaw?: string;
-	gatewayModelResolved?: string | null;
-}>();
 
 function clearPendingCommands(): void {
 	for (const pending of pendingCommands.values()) {
@@ -160,10 +77,6 @@ function clearPendingCommands(): void {
 		}
 	}
 	pendingCommands.clear();
-}
-
-function clearGatewayCache(): void {
-	gatewayCache.clear();
 }
 
 function getCommandCoalesceMs(): number {
@@ -836,165 +749,6 @@ async function sendDevice(
 }
 
 /**
- * Detects gateway model string from device data.
- */
-function detectGatewayModel(devices: DaikinCloudDevice): string | undefined {
-	try {
-		const gatewayModelInfo = devices.getData('gateway', 'modelInfo', null);
-		if (gatewayModelInfo !== null && gatewayModelInfo !== undefined) {
-			return gatewayModelInfo.value as string;
-		}
-		const zeroModelInfo = devices.getData('0', 'modelInfo', null);
-		if (zeroModelInfo !== null && zeroModelInfo !== undefined) {
-			return zeroModelInfo.value as string;
-		}
-	} catch (error) {
-		logger.warn(`[daikin.ts] => Error retrieving modelInfo: ${error instanceof Error ? error.message : String(error)}`);
-	}
-	return undefined;
-}
-
-function createStaticGatewayInstance(devices: DaikinCloudDevice, model: string): Gateways | undefined {
-	switch (model) {
-		case 'BRP069C4x':
-			return new BRP069C4x(devices);
-		case 'BRP069A62':
-			return new BRP069A62(devices);
-		case 'BRP069A78':
-			return new BRP069A78(devices);
-		case 'BRP069B4x':
-			return new BRP069B4x(devices);
-		case 'BRP069A4x':
-			return new BRP069A4x(devices);
-		case 'BRP069A61':
-			return new BRP069A61(devices);
-		case 'BRP069C41':
-			return new BRP069C41(devices);
-		case 'BRP069C8x':
-			return new BRP069C8x(devices);
-		default:
-			return undefined;
-	}
-}
-
-function instantiateGateway(devices: DaikinCloudDevice): { gateway: Gateways; supportStatus: SupportStatus; cacheKey: string; gatewayModelRaw?: string; gatewayModelResolved?: string | null } {
-	const deviceId = devices.getId();
-	const gatewayModelRaw = detectGatewayModel(devices);
-	const gatewayModelResolved = gatewayModelRaw ? resolveGatewayModel(gatewayModelRaw) : null;
-
-	if (gatewayModelResolved) {
-		const staticGateway = createStaticGatewayInstance(devices, gatewayModelResolved);
-		if (staticGateway) {
-			return {
-				gateway: staticGateway,
-				supportStatus: 'full',
-				cacheKey: gatewayModelResolved,
-				gatewayModelRaw,
-				gatewayModelResolved,
-			};
-		}
-	}
-
-	if (config.system?.dynamicFallback !== false) {
-		const dynamicGateway = new DynamicGateway(devices);
-		if (dynamicGateway.getCharacteristicDefs().length > 0) {
-			logger.info(`[daikin.ts] => Using DynamicGateway for model: ${gatewayModelRaw ?? 'unknown'} (device ${deviceId})`);
-			return {
-				gateway: dynamicGateway,
-				supportStatus: 'partial',
-				cacheKey: 'DynamicGateway',
-				gatewayModelRaw,
-				gatewayModelResolved: null,
-			};
-		}
-		logger.warn(`[daikin.ts] => DynamicGateway produced no characteristics for device ${deviceId}, using UnsupportedGateway`);
-	}
-
-	logger.warn(`[daikin.ts] => Unsupported model for device ${deviceId}: ${gatewayModelRaw ?? 'unknown'}`);
-	return {
-		gateway: new UnsupportedGateway(devices),
-		supportStatus: 'unsupported',
-		cacheKey: 'UnsupportedGateway',
-		gatewayModelRaw,
-		gatewayModelResolved: gatewayModelResolved,
-	};
-}
-
-/**
- * Detects the gateway model for a given Daikin device and instantiates
- * the corresponding gateway class, or returns undefined if unsupported.
- */
-function getModels(devices: DaikinCloudDevice): Gateways {
-	try {
-		if (!devices) {
-			throw new Error('Device null or undefined in getModels');
-		}
-
-		const deviceId = devices.getId();
-		const gatewayModelRaw = detectGatewayModel(devices);
-		let cacheKey: string;
-
-		if (!gatewayModelRaw) {
-			if (config.system?.dynamicFallback === false) {
-				logger.warn(`[daikin.ts] => No modelInfo found for device ${deviceId}`);
-			}
-			cacheKey = config.system?.dynamicFallback === false ? 'UnsupportedGateway' : 'DynamicGateway';
-		} else {
-			const resolved = resolveGatewayModel(gatewayModelRaw);
-			cacheKey = resolved ?? (config.system?.dynamicFallback === false ? 'UnsupportedGateway' : 'DynamicGateway');
-			logger.debug(`[daikin.ts] => Model detected: ${gatewayModelRaw} (resolved: ${resolved ?? 'dynamic'}) for device ${deviceId}`);
-		}
-
-		const cached = gatewayCache.get(deviceId);
-		if (cached && cached.model === cacheKey) {
-			convertDaikinDevice(devices, cached.gateway);
-			const supportCommandsChanged = enrichDeviceSupport(devices, cached.gateway, {
-				supportStatus: cached.supportStatus,
-				gatewayModelRaw: cached.gatewayModelRaw,
-				gatewayModelResolved: cached.gatewayModelResolved,
-			});
-			if (supportCommandsChanged && config.integration?.jeedom) {
-				void makeDefineFile(cached.gateway, devices);
-			}
-			return cached.gateway;
-		}
-
-		const { gateway, supportStatus, cacheKey: instanceKey, gatewayModelResolved } = instantiateGateway(devices);
-		const supportCommandsChanged = enrichDeviceSupport(devices, gateway, {
-			supportStatus,
-			gatewayModelRaw,
-			gatewayModelResolved,
-		});
-		if (supportCommandsChanged && config.integration?.jeedom) {
-			void makeDefineFile(gateway, devices);
-		}
-
-		gatewayCache.set(deviceId, {
-			model: instanceKey,
-			gateway,
-			supportStatus,
-			gatewayModelRaw,
-			gatewayModelResolved,
-		});
-		return gateway;
-	} catch (error) {
-		logger.error(`[daikin.ts] => Critical error in getModels: ${error instanceof Error ? error.message : String(error)}`);
-		if (error instanceof Error && error.stack) {
-			logger.debug(`[daikin.ts] => Stack trace: ${error.stack}`);
-		}
-		if (devices) {
-			const fallback = new UnsupportedGateway(devices);
-			const supportCommandsChanged = enrichDeviceSupport(devices, fallback, { supportStatus: 'unsupported' });
-			if (supportCommandsChanged && config.integration?.jeedom) {
-				void makeDefineFile(fallback, devices);
-			}
-			return fallback;
-		}
-		throw error;
-	}
-}
-
-/**
  * Generates integration configuration files (e.g. Jeedom / Home Assistant)
  * for the provided list of devices.
  */
@@ -1160,16 +914,11 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 					logger.debug(`[daikin.ts] => Invalidating cache for ${previousCloud.length} previous cloud device(s)`);
 					for (const dev of previousCloud) {
 						await cache.del(`device_${dev.getId()}`);
-						gatewayCache.delete(dev.getId());
+						deleteGatewayCacheEntry(dev.getId());
 					}
 				}
 
-				const freshIds = new Set([...freshDevices.map((d) => d.getId()), ...localOnlyIds]);
-				for (const cachedId of gatewayCache.keys()) {
-					if (!freshIds.has(cachedId)) {
-						gatewayCache.delete(cachedId);
-					}
-				}
+				pruneGatewayCache(new Set([...freshDevices.map((d) => d.getId()), ...localOnlyIds]));
 				
 				// Cache the merged list so MQTT routing also finds local-only devices
 				const merged = await mergeLocalDevices(freshDevices);
@@ -1217,180 +966,6 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 		logger.error(`[daikin.ts] => Critical error retrieving devices: ${error instanceof Error ? error.message : String(error)}`);
 		if (error instanceof Error && error.stack) {
 			logger.debug(`[daikin.ts] => Stack trace: ${error.stack}`);
-		}
-		throw error;
-	}
-}
-
-/**
- * Creates and publishes the initial SystemBridge object with the current instance id
- * and the list of devices (if available).
- */
-async function initializeSystemBridge(devices: DaikinCloudDevice[]) {
-	const systemBridge = new SystemBridge();
-	systemBridge.device.id = INSTANCE_ID;
-	systemBridge.device.serialNumber = INSTANCE_ID;
-	await updateSystemBridge(null, devices, undefined, systemBridge);
-}
-
-/**
- * Updates and publishes the SystemBridge object using:
- *  - latest rate limit information
- *  - current devices (from argument, cache or cloud)
- *  - authorization state (URL, request flag, timeout flag).
- */
-async function updateSystemBridge(rateLimitStatus?: any, devices?: DaikinCloudDevice[] | null, authorizationInfo?: {authorizationUrl?: string, authorizationRequest?: boolean, authorizationTimeout?: boolean}, existingBridge?: SystemBridge) {
-	const systemBridge = existingBridge || new SystemBridge();
-	
-	if (!existingBridge) {
-		systemBridge.device.id = INSTANCE_ID;
-		systemBridge.device.serialNumber = INSTANCE_ID;
-	}
-	
-	// Update rate limit information
-	if (rateLimitStatus) {
-		systemBridge.rateLimitMinute = rateLimitStatus.limitMinute;
-		systemBridge.rateRemainingMinute = rateLimitStatus.remainingMinute;
-		systemBridge.rateLimitDay = rateLimitStatus.limitDay;
-		systemBridge.rateRemainingDay = rateLimitStatus.remainingDay;
-	} else {
-		const [limitMinute, remainingMinute, limitDay, remainingDay] = await Promise.all([
-			cache.get('rate/limitMinute'),
-			cache.get('rate/remainingMinute'),
-			cache.get('rate/limitDay'),
-			cache.get('rate/remainingDay')
-		]);
-		if (limitMinute !== undefined) systemBridge.rateLimitMinute = Number(limitMinute);
-		if (remainingMinute !== undefined) systemBridge.rateRemainingMinute = Number(remainingMinute);
-		if (limitDay !== undefined) systemBridge.rateLimitDay = Number(limitDay);
-		if (remainingDay !== undefined) systemBridge.rateRemainingDay = Number(remainingDay);
-	}
-
-	// Update authorization information
-	if (authorizationInfo) {
-		if (authorizationInfo.authorizationUrl !== undefined) {
-			systemBridge.authorizationUrl = authorizationInfo.authorizationUrl;
-			await cache.set('authorizationUrl', authorizationInfo.authorizationUrl);
-		}
-		if (authorizationInfo.authorizationRequest !== undefined) {
-			systemBridge.authorizationRequest = authorizationInfo.authorizationRequest;
-			await cache.set('authorizationRequest', authorizationInfo.authorizationRequest);
-		}
-		if (authorizationInfo.authorizationTimeout !== undefined) {
-			systemBridge.authorizationTimeout = authorizationInfo.authorizationTimeout;
-			await cache.set('authorizationTimeout', authorizationInfo.authorizationTimeout);
-		}
-	} else {
-		const [authUrl, authRequest, authTimeout] = await Promise.all([
-			cache.get('authorizationUrl'),
-			cache.get('authorizationRequest'),
-			cache.get('authorizationTimeout')
-		]);
-		if (authUrl !== undefined) systemBridge.authorizationUrl = String(authUrl);
-		if (authRequest !== undefined) systemBridge.authorizationRequest = Boolean(authRequest);
-		if (authTimeout !== undefined) systemBridge.authorizationTimeout = Boolean(authTimeout);
-	}
-
-	// Update module information
-	// Only try to get devices if not provided and API is available, otherwise use empty array
-	const authPending = authorizationInfo?.authorizationRequest === true
-		|| authorizationInfo?.authorizationTimeout === true;
-	const cachedAuthRequest = authPending ? true : Boolean(await cache.get('authorizationRequest'));
-	const skipDeviceFetch = authPending || cachedAuthRequest;
-
-	if (devices === null || devices === undefined) {
-		if (skipDeviceFetch) {
-			devices = [];
-		} else {
-		try {
-			// Try to get from cache first without forcing API call
-			const cachedDevices = await cache.get('devices') as DaikinCloudDevice[] | undefined;
-			if (cachedDevices && Array.isArray(cachedDevices) && cachedDevices.length > 0) {
-				devices = cachedDevices;
-			} else {
-				// If no cache and API client exists, try to get devices (but don't block)
-				if (global.daikinClient) {
-					try {
-						devices = await getDevices(false, "system_bridge_auto_update"); // Use cache if available, don't force
-					} catch (getDevicesError) {
-						logger.debug(`[daikin.ts] => Could not retrieve devices for system bridge update: ${getDevicesError instanceof Error ? getDevicesError.message : String(getDevicesError)}`);
-						devices = [];
-					}
-				} else {
-					devices = [];
-				}
-			}
-		} catch (error) {
-			logger.debug(`[daikin.ts] => Error retrieving devices for system bridge: ${error instanceof Error ? error.message : String(error)}`);
-			devices = [];
-		}
-		}
-	}
-	
-	if (devices && devices.length) {
-		try {
-			const modulesInfo = devices.map(dev => {
-				try {
-					const modelInfo = dev.getData('gateway', 'modelInfo', null)?.value || dev.getData('0', 'modelInfo', null)?.value || 'Unknown';
-					const gateway = getModels(dev);
-					const deviceInfo = (gateway as { _device?: { supportStatus?: string; configCoverage?: string } })._device;
-					return {
-						id: dev.getId(),
-						model: modelInfo,
-						name: dev.getData('climateControl', 'name', null)?.value || dev.getId(),
-						supportStatus: deviceInfo?.supportStatus ?? 'unknown',
-						configCoverage: deviceInfo?.configCoverage ?? 'unknown',
-					};
-				} catch (devError) {
-					logger.debug(`[daikin.ts] => Error getting device info: ${devError instanceof Error ? devError.message : String(devError)}`);
-					return {
-						id: dev.getId ? dev.getId() : 'unknown',
-						model: 'Unknown',
-						name: dev.getId ? dev.getId() : 'unknown'
-					};
-				}
-			});
-			
-			systemBridge.modulesCount = modulesInfo.length;
-			systemBridge.modulesList = JSON.stringify(modulesInfo);
-		} catch (mapError) {
-			logger.debug(`[daikin.ts] => Error mapping devices info: ${mapError instanceof Error ? mapError.message : String(mapError)}`);
-			systemBridge.modulesCount = 0;
-			systemBridge.modulesList = "[]";
-		}
-	} else {
-		systemBridge.modulesCount = 0;
-		systemBridge.modulesList = "[]";
-	}
-
-	// Legacy newConfig dumps removed — unsupported modules are reported via MQTT support metadata
-	systemBridge.unsupportedModulesCount = 0;
-	systemBridge.unsupportedModulesList = '[]';
-
-	systemBridge.apiBudgetStatus = await getBudgetStatus();
-	systemBridge.skippedRefreshCount = await getSkippedRefreshCount();
-	systemBridge.authMode = getConfiguredAuthMode();
-	systemBridge.dailyQuotaLimit = getDefaultDailyQuotaLimit();
-	systemBridge.webSocketConnected = global.daikinClient?.isWebSocketConnected?.() ?? Boolean(await cache.get('ws/connected'));
-	const { getNextPollingAt } = await import('./cron');
-	systemBridge.nextPollingAt = getNextPollingAt();
-
-	// Publish system module
-	await publishSystemBridge(systemBridge);
-}
-
-async function publishSystemBridge(systemBridge: SystemBridge) {
-	try {
-		if (config.integration?.jeedom) {
-			await makeDefineFile(systemBridge, null);
-		}
-
-		// Publish complete object like other devices (includes device)
-		await publishToMQTT(INSTANCE_ID, JSON.stringify(systemBridge));
-	} catch (error) {
-		if (isShuttingDown()) {
-			logger.debug(`[daikin.ts] => Skipping system bridge publish during shutdown`);
-			return;
 		}
 		throw error;
 	}
