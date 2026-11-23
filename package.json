@@ -13,7 +13,9 @@
     "schema:check": "ts-node scripts/schema-check.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test:oauth": "ts-node test/integration/oauth-developer-portal.test.ts && ts-node test/integration/oauth-mobile-app.test.ts"
+    "test:oauth": "ts-node test/integration/oauth-developer-portal.test.ts && ts-node test/integration/oauth-mobile-app.test.ts",
+    "test:unit": "node scripts/run-unit-tests.mjs",
+    "test": "npm run build && npm run test:unit && npm run test:oauth && npm run schema:check"
   },
   "keywords": [],
   "author": "",

@@ -6,7 +6,7 @@ This file is the entry point for any AI agent working on **daikin2mqtt** (repo: 
 
 | Item | Value |
 |------|-------|
-| Runtime | Node.js >= 20 (`engines` in `package.json`) |
+| Runtime | Node.js >= 22.13 (`engines` in `package.json`) |
 | Language | TypeScript strict, CommonJS |
 | Build | `rootDir: src`, `outDir: dist`, `experimentalDecorators: true` |
 | Entry | `daikinToMQTT.js` → `dist/main.js` ← `src/main.ts` |
@@ -18,13 +18,16 @@ This file is the entry point for any AI agent working on **daikin2mqtt** (repo: 
 npm run build          # Compile src/ → dist/ + copy certs
 npm start              # Run compiled daemon
 npm run run            # Dev: ts-node src/main.ts
+npm test               # build + all unit tests + OAuth smoke tests + schema check (run by CI)
+npm run lint           # ESLint (flat config eslint.config.mjs)
+npm run test:unit -- localLan                              # Unit tests whose file name matches a filter
+npx ts-node test/unit/modelResolver.test.ts                # Single unit test, directly
+npm run build && node test/unit/apiCoverageAudit.test.js   # Coverage audit (requires dist/)
 npm run schema:check   # Validate Zod schemas (tokens, rate-limit)
 npm run test:oauth     # OAuth integration smoke tests
-npm run build && node test/unit/apiCoverageAudit.test.js   # Coverage audit (requires dist/)
-npx ts-node test/unit/modelResolver.test.ts                # Single unit test example
 ```
 
-There is **no global `npm test` script**. See [docs/workflows/testing.md](docs/workflows/testing.md).
+CI runs `yarn lint` and `yarn test` before publishing a `release-*` branch. See [docs/workflows/testing.md](docs/workflows/testing.md).
 
 ## Where to change what
 

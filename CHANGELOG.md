@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Dedicated LAN poller (`pollIntervalSeconds`, default 60 s) independent of cloud cron / Onecta quota; `authMode: local` skips cloud polling
 - MQTT `_device.accessMode` (`cloud` | `local` | `hybrid`) and `_device.controlPath` (`local` | `cloud` | `degraded_cloud`)
 - Guide `docs/workflows/local-control.md`
+- `npm test` (build + all unit tests auto-discovered by `scripts/run-unit-tests.mjs` + OAuth smoke tests + schema check) and `npm run test:unit [-- filter]`; CI now runs `yarn lint` and `yarn test` before publishing `release-*`
 - ESLint 10 + typescript-eslint (`npm run lint` / `lint:fix`, flat config `eslint.config.mjs`; vendored `src/daikin-cloud` excluded, `no-explicit-any` as warning); existing findings fixed (unused code, `prefer-const`, `@ts-ignore` → `@ts-expect-error`, error `cause`)
 
 ---
