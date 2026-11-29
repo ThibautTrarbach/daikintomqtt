@@ -13,18 +13,16 @@ import {clearPostActionTimer} from "./modules/actionRefresh";
 import {pausePolling} from "./modules/cron";
 import {disableDaikinWebSocket} from "./modules/daikin";
 import {disconnectMqttClient} from "./modules/mqttLifecycle";
-import {beginShutdown, isShuttingDown} from "./modules/shutdown";
-import {getTokenFilePath} from "./modules/tokenPaths";
+import {isShuttingDown, requestShutdown, setShutdownHandler} from "./modules/shutdown";
+import {handleAuthorizationTimeoutShutdown, handleInvalidGrantShutdown, isAuthorizationTimeout, isInvalidGrant} from "./modules/authFailure";
 import {cleanupLegacyNewConfigDir} from "./modules/paths";
-import {createCache} from "cache-manager";
-import fs from "fs";
-import { setTimeout } from "timers/promises";
+import {createMemoryCache} from "./modules/memoryCache";
 
 
 (async () => {
 	try {
 		// Initialize cache
-		global.cache = createCache();
+		global.cache = createMemoryCache();
 
 		// Configure data directory
 		global.datadir = process.env.STORE_DIR || process.cwd() + "/config";
@@ -34,6 +32,40 @@ import { setTimeout } from "timers/promises";
 		global.logger.debug("[main.ts] => Cache initialized");
 		global.logger.debug(`[main.ts] => Data directory: ${global.datadir}`);
 		cleanupLegacyNewConfigDir();
+
+		// Graceful shutdown used by signals and by fatal errors (auth failure, invalid token, …)
+		setShutdownHandler(async (code, reason) => {
+			global.logger.info(`[main.ts] => Shutting down (${reason}, exit code ${code})...`);
+			clearPostActionTimer();
+			clearPendingCommands();
+			clearGatewayCache();
+			pausePolling();
+			stopCronTasks();
+			try {
+				await disableDaikinWebSocket();
+			} catch (e) {
+				global.logger.debug(`[main.ts] => WebSocket shutdown: ${e instanceof Error ? e.message : String(e)}`);
+			}
+			try {
+				await disconnectMqttClient(true);
+			} catch (e) {
+				global.logger.debug(`[main.ts] => MQTT shutdown: ${e instanceof Error ? e.message : String(e)}`);
+			}
+		});
+		process.on('SIGINT', () => { void requestShutdown(0, 'SIGINT'); });
+		process.on('SIGTERM', () => { void requestShutdown(0, 'SIGTERM'); });
+		process.on('unhandledRejection', (reason) => {
+			const message = reason instanceof Error ? reason.message : String(reason);
+			if (isShuttingDown() && message.includes('client disconnecting')) {
+				global.logger.debug(`[main.ts] => Ignored unhandled rejection during shutdown: ${message}`);
+				return;
+			}
+			global.logger.error(`[main.ts] => Unhandled rejection: ${message}`);
+			if (reason instanceof Error && reason.stack) {
+				global.logger.debug(`[main.ts] => Stack trace: ${reason.stack}`);
+			}
+		});
+
 		global.logger.info("[main.ts] => Starting DaikinToMQTT");
 
 		// Load configuration
@@ -60,39 +92,6 @@ import { setTimeout } from "timers/promises";
 
 		global.logger.info("[main.ts] => DaikinToMQTT started successfully!");
 
-		const shutdown = async (signal: string) => {
-			global.logger.info(`[main.ts] => ${signal} received, shutting down gracefully...`);
-			beginShutdown();
-			clearPostActionTimer();
-			clearPendingCommands();
-			clearGatewayCache();
-			pausePolling();
-			stopCronTasks();
-			try {
-				await disableDaikinWebSocket();
-			} catch (e) {
-				global.logger.debug(`[main.ts] => WebSocket shutdown: ${e instanceof Error ? e.message : String(e)}`);
-			}
-			try {
-				await disconnectMqttClient(true);
-			} catch (e) {
-				global.logger.debug(`[main.ts] => MQTT shutdown: ${e instanceof Error ? e.message : String(e)}`);
-			}
-			process.exit(0);
-		};
-		process.on('SIGINT', () => { void shutdown('SIGINT'); });
-		process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
-		process.on('unhandledRejection', (reason) => {
-			const message = reason instanceof Error ? reason.message : String(reason);
-			if (isShuttingDown() && message.includes('client disconnecting')) {
-				global.logger.debug(`[main.ts] => Ignored unhandled rejection during shutdown: ${message}`);
-				return;
-			}
-			global.logger.error(`[main.ts] => Unhandled rejection: ${message}`);
-			if (reason instanceof Error && reason.stack) {
-				global.logger.debug(`[main.ts] => Stack trace: ${reason.stack}`);
-			}
-		});
 	} catch (error) {
 		// If logger is not yet initialized, use console
 		if (!global.logger) {
@@ -120,45 +119,11 @@ import { setTimeout } from "timers/promises";
 		log.debug(`[main.ts] => Stack trace: ${error.stack}`);
 	}
 
-	// Handle invalid_grant error (invalid token)
-	if ((error as any)?.error === "invalid_grant" || (error instanceof Error && error.message.includes("invalid_grant"))) {
-		try {
-			log.error('[main.ts] => Invalid token detected, deleting old token. A reconnection will be required.');
-			const tokenPath = getTokenFilePath();
-			
-			if (fs.existsSync(tokenPath)) {
-				fs.unlinkSync(tokenPath);
-				log.info(`[main.ts] => Token file deleted: ${tokenPath}`);
-			} else {
-				log.warn(`[main.ts] => Token file does not exist: ${tokenPath}`);
-			}
-			
-			process.exit(1);
-		} catch (e) {
-			log.error(`[main.ts] => Error deleting token: ${e instanceof Error ? e.message : String(e)}`);
-			log.error(`[main.ts] => Please manually delete the file: ${getTokenFilePath()}`);
-			process.exit(1);
-		}
-	} 
-	// Handle authorization timeout
-	else if ((error instanceof Error && error.message.includes("Authorization time out")) || 
-	         (error instanceof Error && error.message.includes("authorization timeout")) ||
-	         String(error).includes("Authorization time out")) {
-		log.error('[main.ts] => Authorization timeout detected. Please restart DaikinToMQTT and try again.');
-		
-		try {
-			beginShutdown();
-			const {updateSystemBridge} = await import("./modules/daikin");
-			await updateSystemBridge(null, [], {authorizationTimeout: true});
-			log.info('[main.ts] => System module updated with timeout state');
-		} catch (updateError) {
-			log.error(`[main.ts] => Error updating system bridge: ${updateError instanceof Error ? updateError.message : String(updateError)}`);
-		}
-		
-		log.error('[main.ts] => Please restart DaikinToMQTT and try again.');
-		await setTimeout(5000);
-		process.exit(1);
-	} 
+	if (isInvalidGrant(error)) {
+		await handleInvalidGrantShutdown('startup').catch(() => {});
+	} else if (isAuthorizationTimeout(error)) {
+		await handleAuthorizationTimeoutShutdown('startup').catch(() => {});
+	}
 	// Other errors
 	else {
 		log.error(`[main.ts] => Unhandled error: ${error instanceof Error ? error.message : String(error)}`);
@@ -171,8 +136,8 @@ import { setTimeout } from "timers/promises";
 				}
 			});
 		}
-		
-		process.exit(1);
+
+		await requestShutdown(1, 'startup error');
 	}
 })
 

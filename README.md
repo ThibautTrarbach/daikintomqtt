@@ -17,7 +17,7 @@ Daikin2MQTT integrates well with (almost) every home automation solution because
 
 ### Requirements
 
-- Node.js **20 or newer** (see the `engines` field in `package.json`)
+- Node.js **22.13 or newer** (see the `engines` field in `package.json`)
 - An MQTT broker reachable from the machine running Daikin2MQTT
 - A Daikin Developer Portal application with a **Client ID**, **Client Secret** and a **Redirect URL**
 
@@ -60,10 +60,18 @@ By default Daikin2MQTT expects its configuration in the `config` directory locat
     - `enabled`: if `true`, Home Assistant MQTT discovery will be used
     - `discoveryPrefix`: MQTT discovery prefix (default `homeassistant`)
 - `daikin`
-  - `authMode`: `developer_portal` (default, 200 req/day) or `mobile_app` (recommended, 3000 req/day + WebSocket)
+  - `authMode`: `developer_portal` (default, 200 req/day), `mobile_app` (3000 req/day + WebSocket), or `local` (LAN only, no Onecta — requires `daikin.local.devices`)
   - **Developer Portal**: `clientID`, `clientSecret`, `clientURL`, `clientPort`
   - **Mobile App**: `email`, `password` (Onecta account), `enableWebSocket` (default `true`)
   - `httpTransport`: `node` (default) or `curl` (WAF workaround)
+  - `local` (optional LAN control for Online Controller modules BRP069A42/A43/B41):
+    - `enabled` (default `false`): prefer LAN when reachable, else Onecta cloud
+    - `timeoutMs` (default `5000`): LAN HTTP timeout
+    - `probeIntervalMinutes` (default `5`): re-probe after LAN failure (hybrid)
+    - `pollIntervalSeconds` (default `60`, range 5–300): LAN state refresh; independent of cloud polling/quota
+    - `devices`: local-only modules `[{ ip: "192.168.1.50" }]`
+    - `overrides`: map cloud UUID → LAN IP
+    - See `docs/workflows/local-control.md`
 - `mqtt`
   - `host` and `port`: address of your MQTT broker
   - `auth`, `username`, `password`: MQTT authentication if required

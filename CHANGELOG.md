@@ -4,7 +4,60 @@ All notable changes to Daikin2MQTT will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.2.1] - 2026-11-29
+
+### Fixed
+
+- BRP069A78: map the read-only instantaneous power datapoints (W, 4-minute average) `domesticHotWaterTank/powerInputHeating{HeatPump,Backup,Booster}Avg4m` (`_…Tank`) and `indoorUnitHydro/powerInput{HeatingHeatPump,HeatingBackup,CoolingHeatPump}Avg4m` (`_…Hydro`) (complete static coverage)
+
+## [2.2.0] - 2026-11-29
+
+### Fixed
+
+- An invalid_grant at startup now also sets `authorizationRequest` on the system bridge (Jeedom offers re-authorization); invalid_grant / authorization timeout detection unified
+- Cloud polling: intervals that do not divide 60 min (e.g. 45) now give regular gaps instead of alternating 45/15 min, which cancelled the quota saving
+- Commands are no longer silently ignored when polling was suspended for more than 3 h (device cache now has no expiry)
+- MQTT: after a reconnection `system/bridge/availability` goes back to `online` and the state of all devices is republished; a failed publish is no longer treated as sent
+- The API budget is no longer frozen: the daily counter is re-read at most once an hour and the minute window expires after 60 s; polling resumes and writes are no longer blocked after an exhausted quota
+- BRP069B4x: map `indoorUnit/name` (`_indoorUnitName`) and cover `indoorUnit/iconId` via audit-only EXTRA (complete static coverage)
+- LAN: the LAN poller no longer falls back to Onecta for unreachable hybrid devices; other cloud fallbacks are gated by the API budget and skipped until the next reprobe (`probeIntervalMinutes`)
+- LAN: transport attached once per device (no stacked wrappers / repeated timeouts and probes on cache hits)
+- LAN: writes go through the per-device write queue and are built from fresh `get_control_info` (no lost concurrent writes, no revert of IR-remote changes)
+- LAN: switching from fan/dry to heat/cool restores per-mode setpoints (`dt{mode}`/`dh{mode}`) instead of sending `--`/`M` (`PARAM NG`)
+- LAN: fan mode `fixed` from auto/quiet now applies a real speed (`dfr{mode}` memory, default 3)
+- LAN: a setpoint write for another operation mode no longer overwrites the active mode setpoint (falls back to cloud)
+- LAN: missing sensors (`-`) are no longer published as 0 °C / 0 %
+- Local-only: unreachable modules at startup are retried every `probeIntervalMinutes` instead of being dropped until restart
+- Local-only: devices kept in memory (no longer disappear after the 3 h cache TTL) and MQTT `/set` routing finds them right after a cloud poll
+- Local-only: gateways no longer rebuilt on every cloud poll (gateway cache kept for persistent local devices)
+- Fatal errors (`invalid_grant`, authentication failure, authorization timeout, missing credentials, startup error) now stop the daemon through the same graceful shutdown as SIGINT/SIGTERM (timers, cron, WebSocket, MQTT) instead of an abrupt `process.exit`
+- Startup: an asynchronous error while waiting for OAuth authorization no longer crashes the daemon (the `unhandledRejection` handler is registered before startup)
+
+### Security
+
+- Unknown keys in an MQTT `/set` message are ignored instead of being written onto the cached gateway
+- Removed the abandoned `ip` package (unpatched SSRF advisory); OIDC callback host detection reimplemented with `os.networkInterfaces()` (same result: first private LAN IPv4, else 127.0.0.1)
+- Lockfile refresh: `socks` 2.8.11 / `ip-address` 10.7.6 (via `mqtt`) and `diff` 4.0.4 (via `ts-node`) — `yarn audit` reports 0 vulnerabilities
+
+### Changed
+
+- `cache-manager` dependency removed (internal in-memory cache)
+- Internal: `validateData` and `validateDataPath` merged into a single `validateAndSend` (no behavior change)
+- Configuration validation rewritten with zod (messages unchanged); NaN values and unexpected types that crashed the old validator are now rejected with the field's message
+- **Node.js ≥ 22.13 required** (Node 20 is end-of-life; 22.13 is the minimum supported by the ESLint 10 dev toolchain)
+- Dependencies: removed unused `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` (node-cron 4 ships its own types); `reflect-metadata` moved to `dependencies` (required at runtime by gateways); bumped `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
+- Stop publishing Onecta `iconId` leaves over MQTT / Jeedom commands; cover them via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (removed `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, hydro/UI icon cmds)
+
+### Added
+
+- Local LAN control for Online Controller modules (`BRP069A42` / `A43` / `B41`): prefer HTTP LAN when reachable, fall back to Onecta cloud
+- `authMode: local` — run without Onecta (MQTT + LAN devices only; no cloud client)
+- Config `daikin.local` (`enabled`, `timeoutMs`, `probeIntervalMinutes`, `pollIntervalSeconds`, `devices`, `overrides`)
+- Dedicated LAN poller (`pollIntervalSeconds`, default 60 s) independent of cloud cron / Onecta quota; `authMode: local` skips cloud polling
+- MQTT `_device.accessMode` (`cloud` | `local` | `hybrid`) and `_device.controlPath` (`local` | `cloud` | `degraded_cloud`)
+- Guide `docs/workflows/local-control.md`
+- `npm test` (build + all unit tests auto-discovered by `scripts/run-unit-tests.mjs` + OAuth smoke tests + schema check) and `npm run test:unit [-- filter]`; CI now runs `yarn lint` and `yarn test` before publishing `release-*`
+- ESLint 10 + typescript-eslint (`npm run lint` / `lint:fix`, flat config `eslint.config.mjs`; vendored `src/daikin-cloud` excluded, `no-explicit-any` as warning); existing findings fixed (unused code, `prefer-const`, `@ts-ignore` → `@ts-expect-error`, error `cause`)
 
 ---
 

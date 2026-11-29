@@ -30,9 +30,6 @@ function readAppVersion(): string {
 
 export const APP_VERSION = readAppVersion();
 
-/** Device list cache TTL: 3 hours in milliseconds */
-export const DEVICE_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
-
 /** WebSocket post-action confirmation window: 120 seconds in milliseconds */
 export const WS_CONFIRMATION_TTL_MS = 120 * 1000;
 

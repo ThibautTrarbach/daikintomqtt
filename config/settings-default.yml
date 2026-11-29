@@ -32,7 +32,7 @@ integration:
     enabled: false # Activate the integration for Home Assistant via MQTT Discovery
     discoveryPrefix: 'homeassistant' # MQTT discovery prefix (default: homeassistant)
 daikin:
-  authMode: developer_portal # developer_portal | mobile_app (recommended for higher quota + WebSocket)
+  authMode: developer_portal # developer_portal | mobile_app (higher quota + WebSocket) | local (LAN only, no Onecta)
   # Developer Portal (OIDC)
   clientID: null # Client ID allowing connection to the Daikin Onecta Cloud
   clientSecret: null # Client Secret allowing connection to the Daikin Onecta cloud
@@ -46,6 +46,15 @@ daikin:
   httpTransport: node # node | curl (curl if Node TLS is blocked by WAF)
   useMock: false # Use Daikin Mock API instead of production
   mockId: null # Mock device ID, e.g. air-to-air-dx23
+  # Local LAN control (Online Controller HTTP API — BRP069A42/A43/B41)
+  # Prefer local when model is whitelisted and IP is reachable; fall back to Onecta cloud on failure.
+  local:
+    enabled: false # Enable LAN control / local-only devices
+    timeoutMs: 5000 # HTTP timeout for LAN requests
+    probeIntervalMinutes: 5 # Re-probe LAN when previously unreachable (hybrid)
+    pollIntervalSeconds: 60 # LAN state refresh interval (independent of cloud quota / 15–30 min polling)
+    devices: [] # Local-only modules: [{ ip: "192.168.1.50" }]
+    overrides: {} # Optional IP override per cloud UUID: { "<uuid>": "192.168.1.51" }
 mqtt:
   host: "127.0.0.1" # MQTT broker IP address
   port: 1883 # MQTT broker port

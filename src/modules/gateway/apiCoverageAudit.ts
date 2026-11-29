@@ -47,9 +47,17 @@ const EXTRA_DEVICE_DATAPOINTS: Array<[string, string, string | undefined]> = [
 	['gateway', 'ssid', undefined],
 	['gateway', 'ipAddress', undefined],
 	['gateway', 'macAddress', undefined],
+	['gateway', 'iconId', undefined],
 	['0', 'ipAddress', undefined],
 	['0', 'macAddress', undefined],
+	['climateControl', 'iconId', undefined],
+	['climateControlMainZone', 'iconId', undefined],
+	['domesticHotWaterTank', 'iconId', undefined],
 	['indoorUnit', 'softwareVersion', undefined],
+	['indoorUnit', 'iconId', undefined],
+	['indoorUnitHydro', 'iconId', undefined],
+	['outdoorUnit', 'iconId', undefined],
+	['userInterface', 'iconId', undefined],
 ];
 
 /** API-settable leaves intentionally kept read-only (device/zone/tank identity, iconId, gateway timeZone via `_device`, no MQTT CMD). */
@@ -65,6 +73,8 @@ const SETTABLE_MISMATCH_EXCEPTIONS = new Set([
 	'gateway/timeZone',
 	'gateway/name',
 	'gateway/iconId',
+	'indoorUnit/name',
+	'indoorUnit/iconId',
 	'indoorUnitHydro/name',
 	'indoorUnitHydro/iconId',
 	'outdoorUnit/name',
