@@ -28,6 +28,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ### Sécurité
 
+- Les clés inconnues d'un message `/set` sont ignorées au lieu d'être écrites sur la gateway en cache
 - Suppression du paquet abandonné `ip` (alerte SSRF sans correctif) ; détection de l'adresse du callback OIDC réimplémentée avec `os.networkInterfaces()` (même résultat : première IPv4 privée du LAN, sinon 127.0.0.1)
 - Rafraîchissement du lockfile : `socks` 2.8.11 / `ip-address` 10.7.6 (via `mqtt`) et `diff` 4.0.4 (via `ts-node`) — `yarn audit` : 0 vulnérabilité
 

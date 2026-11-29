@@ -79,8 +79,19 @@ async function commandSentWhenDeviceNotCached(): Promise<void> {
 	assert.equal(JSON.parse(calls[0].options.body).value, 'on');
 }
 
+async function unknownKeysIgnored(): Promise<void> {
+	reset();
+	const device = makeDevice();
+	const gateway = getModels(device);
+	await eventValue(device, gateway, { toJSON: 1, _device: 'x', constructor: 'y', _onOffMode: 'on' });
+	assert.doesNotThrow(() => JSON.stringify(gateway));
+	assert.notEqual((gateway as any)._device, 'x');
+	assert.equal(calls.length, 1, 'only the on/off PATCH expected');
+}
+
 async function main(): Promise<void> {
 	await commandSentWhenDeviceNotCached();
+	await unknownKeysIgnored();
 	console.log('writePath.test.ts: all tests passed');
 }
 

@@ -259,8 +259,15 @@ async function eventValue(device: any, gatewayClass: Gateways, events: object) {
 	const deviceId = (device as DaikinCloudDevice).getId();
 	logger.debug(`[BaseModules.ts] => eventValue called for device ${deviceId} with events: ${JSON.stringify(events)}`);
 	
+	const known = resolveMetadataKeysFromEvents(gatewayClass, events);
 	Object.entries(events).forEach(entry => {
 		const [key, value] = entry;
+
+		// Only keys mapped in the gateway metadata may be written (blocks e.g. toJSON/constructor)
+		if (!known.has(key.startsWith('_') ? key : `_${key}`)) {
+			logger.warn(`[BaseModules.ts] => Ignoring unknown key ${key} for device ${deviceId}`);
+			return;
+		}
 		
 		// If the key starts with underscore, remove it to use the setter
 		// (e.g., "_onOffModeMain" -> "onOffModeMain" setter)
@@ -285,7 +292,7 @@ async function eventValue(device: any, gatewayClass: Gateways, events: object) {
 		logger.debug(`[BaseModules.ts] => After assignment - ${propertyKey}: ${assignedValue}, ${privateKey}: ${privateValue}`);
 	})
 
-	const updateResult = await updateDaikinDevice(device as DaikinCloudDevice, gatewayClass, events);
+	const updateResult = await updateDaikinDevice(device as DaikinCloudDevice, gatewayClass, known);
 	
 	logger.debug(`[BaseModules.ts] => eventValue - updateResult for ${deviceId}: success=${updateResult.success}, hasUpdates=${updateResult.hasUpdates}, hasErrors=${updateResult.hasErrors}`);
 
@@ -329,7 +336,7 @@ interface UpdateResult {
  * 
  * Note: operationMode is processed before onOffMode to ensure proper API ordering.
  */
-async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gateways, events?: object): Promise<UpdateResult> {
+async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gateways, changedKeys?: Set<string>): Promise<UpdateResult> {
 	const deviceId = device.getId();
 	logger.debug(`[BaseModules.ts] => updateDaikinDevice called for device ${deviceId}`);
 	
@@ -337,8 +344,6 @@ async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gatew
 	let allSucceeded = true;
 	let atLeastOneUpdate = false;
 
-	const changedKeys = events ? resolveMetadataKeysFromEvents(gatewayClass, events) : null;
-	
 	// Separate entries into operationMode, onOffMode, and others
 	const entries = Object.entries(data).filter(([key]) => !changedKeys || changedKeys.has(key));
 	const operationModeEntry = entries.find(([, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);

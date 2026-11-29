@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- Unknown keys in an MQTT `/set` message are ignored instead of being written onto the cached gateway
 - Removed the abandoned `ip` package (unpatched SSRF advisory); OIDC callback host detection reimplemented with `os.networkInterfaces()` (same result: first private LAN IPv4, else 127.0.0.1)
 - Lockfile refresh: `socks` 2.8.11 / `ip-address` 10.7.6 (via `mqtt`) and `diff` 4.0.4 (via `ts-node`) — `yarn audit` reports 0 vulnerabilities
 
