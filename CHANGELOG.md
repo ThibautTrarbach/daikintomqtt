@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Commands are no longer silently ignored when polling was suspended for more than 3 h (device cache now has no expiry)
 - MQTT: after a reconnection `system/bridge/availability` goes back to `online` and the state of all devices is republished; a failed publish is no longer treated as sent
 - API budget resets at local midnight and the minute window expires after 60 s: polling resumes and writes are no longer blocked after an exhausted quota
 - BRP069B4x: map `indoorUnit/name` (`_indoorUnitName`) and cover `indoorUnit/iconId` via audit-only EXTRA (complete static coverage)

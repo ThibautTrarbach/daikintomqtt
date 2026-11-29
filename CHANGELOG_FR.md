@@ -8,6 +8,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ### Corrigé
 
+- Les commandes ne sont plus ignorées en silence quand le polling a été suspendu plus de 3 h (cache appareils sans expiration)
 - MQTT : après une reconnexion, `system/bridge/availability` repasse à `online` et l'état de tous les appareils est republié ; une publication échouée n'est plus considérée comme envoyée
 - Le budget API se réinitialise à minuit (heure locale) et la fenêtre minute expire après 60 s : le polling reprend et les écritures ne restent plus bloquées après un quota épuisé
 - BRP069B4x : mapping `indoorUnit/name` (`_indoorUnitName`) et couverture `indoorUnit/iconId` en EXTRA audit-only (couverture statique complète)

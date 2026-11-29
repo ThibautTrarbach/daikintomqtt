@@ -8,7 +8,6 @@ import {INSTANCE_ID} from "./instanceId";
 import {canRefresh} from "./requestBudget";
 import { AUTH_MODE_MOBILE_APP } from "../daikin-cloud/constants";
 import { getTokenFilePath } from "./tokenPaths";
-import { DEVICE_CACHE_TTL_MS } from "./constants";
 import { setMqttRepublishHandler } from "./mqtt";
 import { isShuttingDown, requestShutdown } from "./shutdown";
 import { clearGatewayCache, deleteGatewayCacheEntry, getModels, pruneGatewayCache } from "./gatewayFactory";
@@ -582,7 +581,7 @@ async function refreshLocalDevices(reason: string = 'local_polling'): Promise<vo
 			}
 			try {
 				await updateDeviceFromLan(device);
-				await cache.set(`device_${deviceId}`, device, DEVICE_CACHE_TTL_MS);
+				await cache.set(`device_${deviceId}`, device);
 				const gateway = getModels(device);
 				await publishToMQTT(deviceId, JSON.stringify(gateway));
 			} catch (deviceError) {
@@ -592,7 +591,7 @@ async function refreshLocalDevices(reason: string = 'local_polling'): Promise<vo
 			}
 		}
 
-		await cache.set('devices', allDevices, DEVICE_CACHE_TTL_MS);
+		await cache.set('devices', allDevices);
 		try {
 			await updateSystemBridge(null, allDevices);
 		} catch (bridgeError) {
@@ -632,9 +631,9 @@ async function refreshSingleDevice(deviceId: string, reason: string): Promise<bo
 			await device.updateData();
 		}
 		if (devices?.length) {
-			await cache.set('devices', devices, DEVICE_CACHE_TTL_MS);
+			await cache.set('devices', devices);
 		}
-		await cache.set(`device_${deviceId}`, device, 10800000);
+		await cache.set(`device_${deviceId}`, device);
 
 		const gateway = getModels(device);
 		await publishToMQTT(deviceId, JSON.stringify(gateway));
@@ -688,7 +687,7 @@ async function sendDevice(
 			try {
 				// Use cache.set() instead of direct indexing
 				// TTL of 3 hours to match the device list cache
-				await cache.set(`device_${deviceId}`, dev, DEVICE_CACHE_TTL_MS);
+				await cache.set(`device_${deviceId}`, dev);
 				
 				const gateway = getModels(dev);
 				const gatewayJson = JSON.stringify(gateway);
@@ -802,7 +801,7 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 		if (isLocalOnlyAuthMode(config.daikin?.authMode)) {
 			logger.debug(`[daikin.ts] => getDevices (reason: ${reason}) — local-only mode, skipping cloud`);
 			const locals = await mergeLocalDevices([]);
-			await cache.set('devices', locals, DEVICE_CACHE_TTL_MS);
+			await cache.set('devices', locals);
 			return locals;
 		}
 
@@ -885,8 +884,7 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 					logger.info(`[daikin.ts] => Energy stats refresh: ${electricalCount}/${freshDevices.length} device(s) with electrical data`);
 				}
 				
-				// Cache with TTL of 3 hours (10800000 milliseconds)
-				await cache.set('devices', freshDevices, DEVICE_CACHE_TTL_MS);
+				await cache.set('devices', freshDevices);
 				
 				// Invalidate individual device caches to ensure consistency.
 				// Local-only devices are persistent objects (not returned by the cloud): keep their gateways.
@@ -904,7 +902,7 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 				
 				// Cache the merged list so MQTT routing also finds local-only devices
 				const merged = await mergeLocalDevices(freshDevices);
-				await cache.set('devices', merged, DEVICE_CACHE_TTL_MS);
+				await cache.set('devices', merged);
 				return merged;
 			} catch (cloudError) {
 				const errorMessage = cloudError instanceof Error ? cloudError.message : String(cloudError);

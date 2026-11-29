@@ -3,7 +3,6 @@ import {Gateways, ModulePropertyMetadata, DevicesInformation} from "../../types"
 import {DaikinCloudDevice} from "../../daikin-cloud";
 import {publishToMQTT} from "../mqtt";
 import {schedulePostActionRefresh} from "../actionRefresh";
-import { DEVICE_CACHE_TTL_MS } from "../constants";
 import {consumptionEnum, converterEnum, typeEnum} from "./typeConstants";
 
 export {consumptionEnum, converterEnum, typeEnum};
@@ -244,7 +243,7 @@ async function publishOptimisticUpdate(device: DaikinCloudDevice, gatewayClass: 
 	const cachedDevice = await cache.get(`device_${deviceId}`) as DaikinCloudDevice | undefined;
 	const sourceDevice = cachedDevice ?? device;
 
-	await cache.set(`device_${deviceId}`, sourceDevice, 10800000);
+	await cache.set(`device_${deviceId}`, sourceDevice);
 	convertDaikinDevice(sourceDevice, gatewayClass);
 	const payload = JSON.stringify(gatewayClass);
 	await publishToMQTT(deviceId, payload);
@@ -470,7 +469,7 @@ async function executeSetDataWithRetry(
 			maxDelay: 60000,
 		},
 	);
-	await cache.set(`device_${deviceId}`, deviceD, DEVICE_CACHE_TTL_MS);
+	await cache.set(`device_${deviceId}`, deviceD);
 }
 
 /**
@@ -484,12 +483,7 @@ async function validateData(device: DaikinCloudDevice, def: ModulePropertyMetada
 		logger.debug(`[BaseModules.ts] => validateData called for ${deviceId} - ${def.managementPoint}/${def.dataPoint}, input value: ${value} (type: ${typeof value})`);
 		
 		// Get device from cache to ensure we have the latest state
-		const deviceD = await cache.get(`device_${deviceId}`) as DaikinCloudDevice | undefined;
-		
-		if (!deviceD) {
-			logger.error(`[BaseModules.ts] => Device ${deviceId} not found in cache`);
-			return false;
-		}
+		const deviceD = (await cache.get(`device_${deviceId}`) as DaikinCloudDevice | undefined) ?? device;
 		
 		// Use deviceD (from cache) to get params, as it has the latest state after previous updates
 		const params = deviceD.getData(def.managementPoint, def.dataPoint, undefined);
@@ -597,12 +591,7 @@ async function validateDataPath(device: DaikinCloudDevice, def: ModulePropertyMe
 		const deviceId = device.getId();
 		
 		// Get device from cache to ensure we have the latest state
-		const deviceD = await cache.get(`device_${deviceId}`) as DaikinCloudDevice | undefined;
-		
-		if (!deviceD) {
-			logger.error(`[BaseModules.ts] => Device ${deviceId} not found in cache`);
-			return false;
-		}
+		const deviceD = (await cache.get(`device_${deviceId}`) as DaikinCloudDevice | undefined) ?? device;
 		
 		// Use deviceD (from cache) to get params, as it has the latest state after previous updates
 		const params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
