@@ -89,9 +89,20 @@ async function unknownKeysIgnored(): Promise<void> {
 	assert.equal(calls.length, 1, 'only the on/off PATCH expected');
 }
 
+async function temperatureWriteUsesPath(): Promise<void> {
+	reset();
+	const device = makeDevice();
+	const gateway = getModels(device);
+	await eventValue(device, gateway, { _temperatureControl: 26 });
+	const call = calls.find((c) => c.path.endsWith('/characteristics/temperatureControl'));
+	assert.ok(call, 'temperatureControl PATCH expected');
+	assert.deepEqual(JSON.parse(call.options.body), { value: 26, path: '/operationModes/cooling/setpoints/roomTemperature' });
+}
+
 async function main(): Promise<void> {
 	await commandSentWhenDeviceNotCached();
 	await unknownKeysIgnored();
+	await temperatureWriteUsesPath();
 	console.log('writePath.test.ts: all tests passed');
 }
 

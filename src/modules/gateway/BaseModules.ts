@@ -281,15 +281,6 @@ async function eventValue(device: any, gatewayClass: Gateways, events: object) {
 		logger.debug(`[BaseModules.ts] => Assigning ${propertyKey} = ${value} (type: ${typeof value})`);
 		// @ts-expect-error dynamic property access on gateway instance
 		gatewayClass[propertyKey] = value;
-		
-		// Verify the assignment worked
-		// @ts-expect-error dynamic property access on gateway instance
-		const assignedValue = gatewayClass[propertyKey];
-		// Also check the private property if it exists
-		const privateKey = `_${propertyKey}`;
-		// @ts-expect-error dynamic property access on gateway instance
-		const privateValue = gatewayClass[privateKey];
-		logger.debug(`[BaseModules.ts] => After assignment - ${propertyKey}: ${assignedValue}, ${privateKey}: ${privateValue}`);
 	})
 
 	const updateResult = await updateDaikinDevice(device as DaikinCloudDevice, gatewayClass, known);
@@ -375,36 +366,8 @@ async function updateDaikinDevice(device: DaikinCloudDevice, gatewayClass: Gatew
 		try {
 			logger.debug(`[BaseModules.ts] => Processing property ${key} (dataPoint: ${value.dataPoint}, managementPoint: ${value.managementPoint})`);
 			
-			// Read the value from the gateway class
-			// The key from metadata is the private property name (with underscore, e.g., "_onOffModeMain")
-			// But eventValue assigns via setter (without underscore, e.g., "onOffModeMain")
-			// The setter updates the private property, so we can read it directly
-			let propertyValue = (gatewayClass as unknown as Record<string, unknown>)[key];
-			logger.debug(`[BaseModules.ts] => Initial read of ${key}: ${propertyValue} (type: ${typeof propertyValue})`);
-			
-			// If value is undefined and key starts with underscore, the setter might have been used
-			// Try to read the private property directly (it should be set by the setter)
-			if (propertyValue === undefined && key.startsWith('_')) {
-				// The setter should have updated the private property, so try reading it again
-				// In JavaScript, we can access private properties with bracket notation
-				propertyValue = (gatewayClass as any)[key];
-				logger.debug(`[BaseModules.ts] => After retry, ${key}: ${propertyValue} (type: ${typeof propertyValue})`);
-			}
-			
-			// Also try reading without underscore if still undefined
-			if (propertyValue === undefined && key.startsWith('_')) {
-				const propertyKeyWithoutUnderscore = key.substring(1);
-				// @ts-expect-error dynamic property access on gateway instance
-				propertyValue = gatewayClass[propertyKeyWithoutUnderscore];
-				logger.debug(`[BaseModules.ts] => Trying without underscore ${propertyKeyWithoutUnderscore}: ${propertyValue} (type: ${typeof propertyValue})`);
-			}
-			
-			// Log for debugging
-			if (propertyValue === undefined) {
-				logger.debug(`[BaseModules.ts] => WARNING: Property ${key} is undefined in gatewayClass after all attempts`);
-			} else {
-				logger.debug(`[BaseModules.ts] => Successfully read property ${key}: ${propertyValue} (type: ${typeof propertyValue})`);
-			}
+			// The setter installed by installPropertyAccessors always writes target[key], so one read suffices
+			const propertyValue = (gatewayClass as unknown as Record<string, unknown>)[key];
 			
 			let updateMade = false;
 			if (value.multiple !== true) {
