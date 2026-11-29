@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.msUntilNextPoll = msUntilNextPoll;
 exports.loadCron = loadCron;
 exports.getNextPollingAt = getNextPollingAt;
 exports.getEffectiveNextPollingAt = getEffectiveNextPollingAt;
@@ -11,7 +12,6 @@ exports.isNightTime = isNightTime;
 exports.getCurrentPollingInterval = getCurrentPollingInterval;
 exports.pausePolling = pausePolling;
 exports.resumePolling = resumePolling;
-exports.isPollingPaused = isPollingPaused;
 exports.stopCronTasks = stopCronTasks;
 const node_cron_1 = __importDefault(require("node-cron"));
 const daikin_1 = require("./daikin");
@@ -59,19 +59,12 @@ async function getCurrentPollingInterval() {
     const multiplier = await (0, requestBudget_1.getPollingIntervalMultiplier)();
     return Math.round(interval * multiplier);
 }
+function msUntilNextPoll(intervalMinutes, nowMs = Date.now()) {
+    const ms = intervalMinutes * 60_000;
+    return ms - (nowMs % ms);
+}
 async function getTimeUntilNextInterval() {
-    const intervalMinutes = await getCurrentPollingInterval();
-    const now = new Date();
-    const currentMinutes = now.getMinutes();
-    const currentSeconds = now.getSeconds();
-    const secondsInCurrentHour = currentMinutes * 60 + currentSeconds;
-    const intervalSeconds = intervalMinutes * 60;
-    const nextInterval = Math.ceil(secondsInCurrentHour / intervalSeconds) * intervalSeconds;
-    let timeUntilNext = (nextInterval - secondsInCurrentHour) * 1000;
-    if (timeUntilNext === 0) {
-        timeUntilNext = intervalSeconds * 1000;
-    }
-    return timeUntilNext;
+    return msUntilNextPoll(await getCurrentPollingInterval());
 }
 function getNextPollingAt() {
     return nextPollingAt;
@@ -263,9 +256,6 @@ async function loadCron() {
         }
         throw error;
     }
-}
-function isPollingPaused() {
-    return pollingPaused;
 }
 function stopCronTasks() {
     if (pollingTimer) {

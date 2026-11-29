@@ -56,7 +56,6 @@ const instanceId_1 = require("./instanceId");
 const requestBudget_1 = require("./requestBudget");
 const constants_1 = require("../daikin-cloud/constants");
 const tokenPaths_1 = require("./tokenPaths");
-const constants_2 = require("./constants");
 const mqtt_2 = require("./mqtt");
 const shutdown_1 = require("./shutdown");
 const gatewayFactory_1 = require("./gatewayFactory");
@@ -190,18 +189,6 @@ async function loadDaikinAPI() {
     });
     daikinClient.on('rate_limit_status', async (rateLimitStatus) => {
         logger.debug(`[daikin.ts] => EVENT - Daikin Rate Limit Status - START`);
-        if (rateLimitStatus.limitMinute !== undefined) {
-            await cache.set('rate/limitMinute', rateLimitStatus.limitMinute);
-        }
-        if (rateLimitStatus.remainingMinute !== undefined) {
-            await cache.set('rate/remainingMinute', rateLimitStatus.remainingMinute);
-        }
-        if (rateLimitStatus.limitDay !== undefined) {
-            await cache.set('rate/limitDay', rateLimitStatus.limitDay);
-        }
-        if (rateLimitStatus.remainingDay !== undefined) {
-            await cache.set('rate/remainingDay', rateLimitStatus.remainingDay);
-        }
         const { rateLimiter } = await Promise.resolve().then(() => __importStar(require("./rateLimiter")));
         rateLimiter.updateRateLimit(rateLimitStatus);
         await (0, systemBridgePublisher_1.updateSystemBridge)(rateLimitStatus, null, {
@@ -246,14 +233,10 @@ async function loadDaikinAPI() {
             logger.debug(`[daikin.ts] => Error code: ${error.code}`);
         }
         const errorMessage = error instanceof Error ? error.message : String(error);
-        const errorString = String(error);
-        if (errorMessage.includes("Authorization time out") ||
-            errorMessage.includes("authorization timeout") ||
-            errorString.includes("Authorization time out") ||
-            errorString.includes("authorization timeout")) {
+        if ((0, authFailure_1.isAuthorizationTimeout)(error)) {
             await (0, authFailure_1.handleAuthorizationTimeoutShutdown)('error handler');
         }
-        else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || error?.error === "invalid_grant") {
+        else if ((0, authFailure_1.isInvalidGrant)(error)) {
             await (0, authFailure_1.handleInvalidGrantShutdown)('error handler');
         }
         else if ((0, authFailure_1.isAuthFailure)(error)) {
@@ -268,8 +251,6 @@ async function startDaikinAPI() {
     let devices = null;
     try {
         logger.info("[daikin.ts] => Starting Daikin API");
-        const { rateLimiter } = await Promise.resolve().then(() => __importStar(require("./rateLimiter")));
-        await rateLimiter.loadRateLimitFromCache();
         logger.info("[daikin.ts] => Initializing system bridge");
         await (0, systemBridgePublisher_1.initializeSystemBridge)([]);
         const localConfig = (0, local_1.resolveLocalConfig)(config.daikin);
@@ -524,7 +505,7 @@ async function refreshLocalDevices(reason = 'local_polling') {
             }
             try {
                 await (0, local_1.updateDeviceFromLan)(device);
-                await cache.set(`device_${deviceId}`, device, constants_2.DEVICE_CACHE_TTL_MS);
+                await cache.set(`device_${deviceId}`, device);
                 const gateway = (0, gatewayFactory_1.getModels)(device);
                 await (0, mqtt_1.publishToMQTT)(deviceId, JSON.stringify(gateway));
             }
@@ -532,7 +513,7 @@ async function refreshLocalDevices(reason = 'local_polling') {
                 logger.warn(`[daikin.ts] => LAN refresh failed for ${deviceId}: ${deviceError instanceof Error ? deviceError.message : String(deviceError)}`);
             }
         }
-        await cache.set('devices', allDevices, constants_2.DEVICE_CACHE_TTL_MS);
+        await cache.set('devices', allDevices);
         try {
             await (0, systemBridgePublisher_1.updateSystemBridge)(null, allDevices);
         }
@@ -563,9 +544,9 @@ async function refreshSingleDevice(deviceId, reason) {
             await device.updateData();
         }
         if (devices?.length) {
-            await cache.set('devices', devices, constants_2.DEVICE_CACHE_TTL_MS);
+            await cache.set('devices', devices);
         }
-        await cache.set(`device_${deviceId}`, device, 10800000);
+        await cache.set(`device_${deviceId}`, device);
         const gateway = (0, gatewayFactory_1.getModels)(device);
         await (0, mqtt_1.publishToMQTT)(deviceId, JSON.stringify(gateway));
         if (devices?.length) {
@@ -601,7 +582,7 @@ async function sendDevice(devices = null, cron = false, reason = "unspecified", 
         for (const dev of devicesToPublish) {
             const deviceId = dev.getId();
             try {
-                await cache.set(`device_${deviceId}`, dev, constants_2.DEVICE_CACHE_TTL_MS);
+                await cache.set(`device_${deviceId}`, dev);
                 const gateway = (0, gatewayFactory_1.getModels)(dev);
                 const gatewayJson = JSON.stringify(gateway);
                 await (0, mqtt_1.publishToMQTT)(deviceId, gatewayJson);
@@ -695,7 +676,7 @@ async function getDevices(force = false, reason = "unspecified") {
         if ((0, local_1.isLocalOnlyAuthMode)(config.daikin?.authMode)) {
             logger.debug(`[daikin.ts] => getDevices (reason: ${reason}) — local-only mode, skipping cloud`);
             const locals = await mergeLocalDevices([]);
-            await cache.set('devices', locals, constants_2.DEVICE_CACHE_TTL_MS);
+            await cache.set('devices', locals);
             return locals;
         }
         const devices = await cache.get('devices');
@@ -752,7 +733,7 @@ async function getDevices(force = false, reason = "unspecified") {
                     }
                     logger.info(`[daikin.ts] => Energy stats refresh: ${electricalCount}/${freshDevices.length} device(s) with electrical data`);
                 }
-                await cache.set('devices', freshDevices, constants_2.DEVICE_CACHE_TTL_MS);
+                await cache.set('devices', freshDevices);
                 const localOnlyIds = new Set(getLocalOnlyDevices().map((d) => d.getId()));
                 if (devices && devices.length) {
                     const previousCloud = devices.filter((dev) => !localOnlyIds.has(dev.getId()));
@@ -764,19 +745,15 @@ async function getDevices(force = false, reason = "unspecified") {
                 }
                 (0, gatewayFactory_1.pruneGatewayCache)(new Set([...freshDevices.map((d) => d.getId()), ...localOnlyIds]));
                 const merged = await mergeLocalDevices(freshDevices);
-                await cache.set('devices', merged, constants_2.DEVICE_CACHE_TTL_MS);
+                await cache.set('devices', merged);
                 return merged;
             }
             catch (cloudError) {
                 const errorMessage = cloudError instanceof Error ? cloudError.message : String(cloudError);
-                const errorString = String(cloudError);
-                if (errorMessage.includes("Authorization time out") ||
-                    errorMessage.includes("authorization timeout") ||
-                    errorString.includes("Authorization time out") ||
-                    errorString.includes("authorization timeout")) {
+                if ((0, authFailure_1.isAuthorizationTimeout)(cloudError)) {
                     await (0, authFailure_1.handleAuthorizationTimeoutShutdown)('getDevices');
                 }
-                else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || cloudError?.error === "invalid_grant") {
+                else if ((0, authFailure_1.isInvalidGrant)(cloudError)) {
                     await (0, authFailure_1.handleInvalidGrantShutdown)('getDevices');
                 }
                 logger.error(`[daikin.ts] => Error retrieving devices from cloud: ${errorMessage}`);

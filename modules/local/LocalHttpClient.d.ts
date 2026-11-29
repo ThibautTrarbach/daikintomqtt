@@ -18,7 +18,5 @@ export declare class LocalHttpClient {
     getBasicInfo(ip: string): Promise<LanKeyValue>;
     getControlInfo(ip: string): Promise<LanKeyValue>;
     getSensorInfo(ip: string): Promise<LanKeyValue>;
-    getModelInfo(ip: string): Promise<LanKeyValue>;
     setControlInfo(ip: string, params: LanKeyValue): Promise<LanKeyValue>;
-    reboot(ip: string): Promise<LanKeyValue>;
 }

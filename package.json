@@ -1,6 +1,6 @@
 {
   "name": "daikin2mqtt",
-  "version": "2.1.10",
+  "version": "2.2.0",
   "description": "",
   "main": "daikinToMQTT.js",
   "scripts": {
@@ -21,7 +21,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "cache-manager": "^7.2.9",
     "js-yaml": "^5.5.0",
     "mqtt": "^5.16.1",
     "node-cron": "^4.6.0",

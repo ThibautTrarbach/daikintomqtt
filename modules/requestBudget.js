@@ -6,11 +6,11 @@ exports.getBudgetStatus = getBudgetStatus;
 exports.getPollingIntervalMultiplier = getPollingIntervalMultiplier;
 exports.getSkippedRefreshCount = getSkippedRefreshCount;
 exports.incrementSkippedRefreshCount = incrementSkippedRefreshCount;
-exports.getReservedDailyGets = getReservedDailyGets;
 exports.getDefaultDailyQuotaLimit = getDefaultDailyQuotaLimit;
 exports.getConfiguredAuthMode = getAuthMode;
 const constants_1 = require("../daikin-cloud/constants");
 const constants_2 = require("../daikin-cloud/constants");
+const rateLimiter_1 = require("./rateLimiter");
 const PRIORITY_REFRESH_REASONS = new Set([
     'cron_forced_23h58_stats',
     'startup_devices_load',
@@ -18,7 +18,6 @@ const PRIORITY_REFRESH_REASONS = new Set([
     'system_bridge_refresh_all',
 ]);
 exports.PRIORITY_REFRESH_REASONS = PRIORITY_REFRESH_REASONS;
-const ENERGY_STATS_RESERVED = 1;
 function getAuthMode() {
     return config.daikin?.authMode === constants_1.AUTH_MODE_MOBILE_APP ? constants_1.AUTH_MODE_MOBILE_APP : 'developer_portal';
 }
@@ -26,11 +25,7 @@ function getThresholds() {
     return constants_2.BUDGET_THRESHOLDS[getAuthMode()];
 }
 async function getRemainingDay() {
-    const remainingDay = await cache.get('rate/remainingDay');
-    if (remainingDay === undefined || remainingDay === null) {
-        return undefined;
-    }
-    return Number(remainingDay);
+    return rateLimiter_1.rateLimiter.getCurrentStatus().remainingDay;
 }
 function statusFromRemaining(remaining) {
     const { low, critical } = getThresholds();
@@ -106,8 +101,5 @@ async function incrementSkippedRefreshCount() {
 async function getSkippedRefreshCount() {
     const current = await cache.get('budget/skippedRefreshCount');
     return typeof current === 'number' ? current : 0;
-}
-function getReservedDailyGets() {
-    return ENERGY_STATS_RESERVED;
 }
 //# sourceMappingURL=requestBudget.js.map

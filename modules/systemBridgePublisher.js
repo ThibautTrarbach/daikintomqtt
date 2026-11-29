@@ -42,6 +42,7 @@ const mqtt_1 = require("./mqtt");
 const instanceId_1 = require("./instanceId");
 const requestBudget_1 = require("./requestBudget");
 const shutdown_1 = require("./shutdown");
+const rateLimiter_1 = require("./rateLimiter");
 const gatewayFactory_1 = require("./gatewayFactory");
 async function initializeSystemBridge(devices) {
     const systemBridge = new gateway_1.SystemBridge();
@@ -62,20 +63,15 @@ async function updateSystemBridge(rateLimitStatus, devices, authorizationInfo, e
         systemBridge.rateRemainingDay = rateLimitStatus.remainingDay;
     }
     else {
-        const [limitMinute, remainingMinute, limitDay, remainingDay] = await Promise.all([
-            cache.get('rate/limitMinute'),
-            cache.get('rate/remainingMinute'),
-            cache.get('rate/limitDay'),
-            cache.get('rate/remainingDay')
-        ]);
-        if (limitMinute !== undefined)
-            systemBridge.rateLimitMinute = Number(limitMinute);
-        if (remainingMinute !== undefined)
-            systemBridge.rateRemainingMinute = Number(remainingMinute);
-        if (limitDay !== undefined)
-            systemBridge.rateLimitDay = Number(limitDay);
-        if (remainingDay !== undefined)
-            systemBridge.rateRemainingDay = Number(remainingDay);
+        const status = rateLimiter_1.rateLimiter.getLastKnownStatus();
+        if (status.limitMinute !== undefined)
+            systemBridge.rateLimitMinute = status.limitMinute;
+        if (status.remainingMinute !== undefined)
+            systemBridge.rateRemainingMinute = status.remainingMinute;
+        if (status.limitDay !== undefined)
+            systemBridge.rateLimitDay = status.limitDay;
+        if (status.remainingDay !== undefined)
+            systemBridge.rateRemainingDay = status.remainingDay;
     }
     if (authorizationInfo) {
         if (authorizationInfo.authorizationUrl !== undefined) {

@@ -92,9 +92,6 @@ class LocalHttpClient {
     async getSensorInfo(ip) {
         return this.get(ip, '/aircon/get_sensor_info');
     }
-    async getModelInfo(ip) {
-        return this.get(ip, '/aircon/get_model_info');
-    }
     async setControlInfo(ip, params) {
         const required = ['pow', 'mode', 'stemp', 'shum', 'f_rate', 'f_dir'];
         for (const key of required) {
@@ -103,9 +100,6 @@ class LocalHttpClient {
             }
         }
         return this.get(ip, '/aircon/set_control_info', params);
-    }
-    async reboot(ip) {
-        return this.get(ip, '/common/reboot');
     }
 }
 exports.LocalHttpClient = LocalHttpClient;

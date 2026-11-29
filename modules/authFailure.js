@@ -7,11 +7,23 @@ exports.failAuthStartup = failAuthStartup;
 exports.handleAuthorizationTimeoutShutdown = handleAuthorizationTimeoutShutdown;
 exports.handleInvalidGrantShutdown = handleInvalidGrantShutdown;
 exports.isAuthFailure = isAuthFailure;
+exports.isAuthorizationTimeout = isAuthorizationTimeout;
+exports.isInvalidGrant = isInvalidGrant;
 const fs_1 = __importDefault(require("fs"));
 const tokenPaths_1 = require("./tokenPaths");
 const errorHandler_1 = require("./errorHandler");
 const shutdown_1 = require("./shutdown");
 const systemBridgePublisher_1 = require("./systemBridgePublisher");
+const promises_1 = require("timers/promises");
+function errorTexts(error) {
+    return [error instanceof Error ? error.message : String(error), String(error)];
+}
+function isInvalidGrant(error) {
+    return error?.error === 'invalid_grant' || errorTexts(error).some((t) => t.includes('invalid_grant'));
+}
+function isAuthorizationTimeout(error) {
+    return errorTexts(error).some((t) => t.includes('Authorization time out') || t.includes('authorization timeout'));
+}
 function isAuthFailure(error) {
     if (error instanceof errorHandler_1.AuthenticationError) {
         return true;
@@ -24,8 +36,7 @@ function failAuthStartup(message) {
     logger.error('[authFailure.ts] => Shutting down daemon due to authentication failure.');
     throw new errorHandler_1.AuthenticationError(message);
 }
-async function handleAuthorizationTimeoutShutdown(context) {
-    (0, shutdown_1.beginShutdown)();
+async function handleAuthorizationTimeoutShutdown(context, delayMs = 5000) {
     logger.error(`[authFailure.ts] => Authorization timeout detected in ${context}. Shutting down daemon.`);
     try {
         await (0, systemBridgePublisher_1.updateSystemBridge)(null, [], {
@@ -36,7 +47,9 @@ async function handleAuthorizationTimeoutShutdown(context) {
     catch (bridgeError) {
         logger.debug(`[authFailure.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
     }
+    (0, shutdown_1.beginShutdown)();
     logger.error('[authFailure.ts] => Please restart DaikinToMQTT and try again.');
+    await (0, promises_1.setTimeout)(delayMs);
     await (0, shutdown_1.requestShutdown)(1, `authorization timeout (${context})`);
     throw new errorHandler_1.AuthenticationError('Authorization timeout');
 }
