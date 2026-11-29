@@ -36,6 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.clearGatewayCache = exports.getModels = exports.updateSystemBridge = void 0;
 exports.loadDaikinAPI = loadDaikinAPI;
 exports.subscribeDevices = subscribeDevices;
 exports.generateConfig = generateConfig;
@@ -43,11 +44,8 @@ exports.sendDevice = sendDevice;
 exports.refreshLocalDevices = refreshLocalDevices;
 exports.startDaikinAPI = startDaikinAPI;
 exports.getDevices = getDevices;
-exports.updateSystemBridge = updateSystemBridge;
-exports.getModels = getModels;
 exports.disableDaikinWebSocket = disableDaikinWebSocket;
 exports.clearPendingCommands = clearPendingCommands;
-exports.clearGatewayCache = clearGatewayCache;
 const node_path_1 = require("node:path");
 const gateway_1 = require("./gateway");
 const converter_1 = require("./converter");
@@ -60,38 +58,33 @@ const constants_1 = require("../daikin-cloud/constants");
 const tokenPaths_1 = require("./tokenPaths");
 const constants_2 = require("./constants");
 const mqtt_2 = require("./mqtt");
-const errorHandler_1 = require("./errorHandler");
 const shutdown_1 = require("./shutdown");
+const gatewayFactory_1 = require("./gatewayFactory");
+Object.defineProperty(exports, "clearGatewayCache", { enumerable: true, get: function () { return gatewayFactory_1.clearGatewayCache; } });
+Object.defineProperty(exports, "getModels", { enumerable: true, get: function () { return gatewayFactory_1.getModels; } });
+const systemBridgePublisher_1 = require("./systemBridgePublisher");
+Object.defineProperty(exports, "updateSystemBridge", { enumerable: true, get: function () { return systemBridgePublisher_1.updateSystemBridge; } });
+const authFailure_1 = require("./authFailure");
 const local_1 = require("./local");
-function isAuthFailure(error) {
-    if (error instanceof errorHandler_1.AuthenticationError) {
-        return true;
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    return /invalid_grant|not authenticated|unauthorized \(401\)|login failed|token refresh failed|token expired|authentication failed|registration completion failed|failed to get authorization code|failed to get oidc context|authorization error/i.test(message);
+let deviceTopicsReady = false;
+function getLocalOnlyDevices() {
+    return (0, local_1.getLocalDeviceRegistry)()?.getLocalOnlyDeviceObjects() ?? [];
 }
-function failAuthStartup(message) {
-    logger.error(message);
-    logger.error('[daikin.ts] => Shutting down daemon due to authentication failure.');
-    throw new errorHandler_1.AuthenticationError(message);
+function withLocalOnlyDevices(devices) {
+    return (0, local_1.mergeDeviceLists)(devices ?? [], getLocalOnlyDevices());
 }
-async function handleAuthorizationTimeoutShutdown(context) {
-    (0, shutdown_1.beginShutdown)();
-    logger.error(`[daikin.ts] => Authorization timeout detected in ${context}. Shutting down daemon.`);
-    try {
-        await updateSystemBridge(null, [], {
-            authorizationTimeout: true
-        });
-        logger.info('[daikin.ts] => System bridge updated with timeout state');
+async function loadPendingLocalOnlyDevices(registry) {
+    if (registry.getDuePendingLocalIps().length === 0) {
+        return [];
     }
-    catch (bridgeError) {
-        logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
+    const newly = await (0, local_1.loadLocalOnlyDevices)(registry);
+    if (newly.length > 0 && deviceTopicsReady) {
+        subscribeDeviceSetTopics(newly);
+        await generateConfig(newly);
     }
-    logger.error('[daikin.ts] => Please restart DaikinToMQTT and try again.');
-    process.exit(1);
+    return newly;
 }
 const pendingCommands = new Map();
-const gatewayCache = new Map();
 function clearPendingCommands() {
     for (const pending of pendingCommands.values()) {
         if (pending.timer) {
@@ -99,9 +92,6 @@ function clearPendingCommands() {
         }
     }
     pendingCommands.clear();
-}
-function clearGatewayCache() {
-    gatewayCache.clear();
 }
 function getCommandCoalesceMs() {
     return config.system?.commandCoalesceMs ?? 400;
@@ -127,7 +117,7 @@ async function queueDeviceCommand(device, eventData) {
     }
     const timer = setTimeout(async () => {
         pendingCommands.delete(deviceId);
-        const gateway = getModels(device);
+        const gateway = (0, gatewayFactory_1.getModels)(device);
         try {
             await (0, gateway_1.applyGatewayEvents)(device, gateway, merged);
             logger.debug(`[daikin.ts] => Coalesced command processed for device: ${deviceId}`);
@@ -149,12 +139,14 @@ async function loadDaikinAPI() {
     if (authMode === constants_1.AUTH_MODE_MOBILE_APP) {
         if (!config.daikin.email || !config.daikin.password) {
             logger.error('[daikin.ts] => Please set daikin.email and daikin.password for mobile_app auth mode');
-            process.exit(0);
+            await (0, shutdown_1.requestShutdown)(0, 'missing mobile_app credentials');
+            return;
         }
     }
     else if (!config.daikin.clientID || !config.daikin.clientSecret) {
         logger.error('[daikin.ts] => Please set the clientID and clientSecret in the settings files');
-        process.exit(0);
+        await (0, shutdown_1.requestShutdown)(0, 'missing developer_portal credentials');
+        return;
     }
     const daikinClient = new daikin_cloud_1.DaikinCloudController({
         authMode: authMode,
@@ -185,7 +177,7 @@ async function loadDaikinAPI() {
 			Afterwards you are redirected to Daikin to approve the access and then redirected back.`);
         logger.debug(`[daikin.ts] => Updating system bridge with authorization URL: ${url}`);
         try {
-            await updateSystemBridge(null, [], {
+            await (0, systemBridgePublisher_1.updateSystemBridge)(null, [], {
                 authorizationUrl: url,
                 authorizationRequest: true,
                 authorizationTimeout: false
@@ -212,7 +204,7 @@ async function loadDaikinAPI() {
         }
         const { rateLimiter } = await Promise.resolve().then(() => __importStar(require("./rateLimiter")));
         rateLimiter.updateRateLimit(rateLimitStatus);
-        await updateSystemBridge(rateLimitStatus, null, {
+        await (0, systemBridgePublisher_1.updateSystemBridge)(rateLimitStatus, null, {
             authorizationRequest: false,
             authorizationTimeout: false
         });
@@ -226,14 +218,14 @@ async function loadDaikinAPI() {
         logger.info('[daikin.ts] => WebSocket connected - receiving real-time updates');
         await cache.set('ws/connected', true);
         if (!(0, shutdown_1.isShuttingDown)()) {
-            await updateSystemBridge();
+            await (0, systemBridgePublisher_1.updateSystemBridge)();
         }
     });
     daikinClient.on('websocket_disconnected', async (info) => {
         logger.info(`[daikin.ts] => WebSocket disconnected${info?.reconnecting ? ' (reconnecting)' : ''}`);
         await cache.set('ws/connected', false);
         if (!(0, shutdown_1.isShuttingDown)()) {
-            await updateSystemBridge();
+            await (0, systemBridgePublisher_1.updateSystemBridge)();
         }
     });
     daikinClient.on('websocket_device_update', async (update) => {
@@ -259,40 +251,15 @@ async function loadDaikinAPI() {
             errorMessage.includes("authorization timeout") ||
             errorString.includes("Authorization time out") ||
             errorString.includes("authorization timeout")) {
-            await handleAuthorizationTimeoutShutdown('error handler');
+            await (0, authFailure_1.handleAuthorizationTimeoutShutdown)('error handler');
         }
         else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || error?.error === "invalid_grant") {
-            try {
-                logger.error('[daikin.ts] => Invalid token detected (invalid_grant), deleting old token and shutting down');
-                const tokenPath = (0, tokenPaths_1.getTokenFilePath)();
-                if (fs_1.default.existsSync(tokenPath)) {
-                    fs_1.default.unlinkSync(tokenPath);
-                    logger.info(`[daikin.ts] => Token file deleted: ${tokenPath}`);
-                }
-                else {
-                    logger.warn(`[daikin.ts] => Token file does not exist: ${tokenPath}`);
-                }
-                try {
-                    await updateSystemBridge(null, [], {
-                        authorizationRequest: true,
-                        authorizationTimeout: false
-                    });
-                }
-                catch (bridgeError) {
-                    logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
-                }
-                logger.error('[daikin.ts] => Token deleted. Shutting down daemon. Please restart the application to trigger a new authorization request.');
-            }
-            catch (e) {
-                logger.error(`[daikin.ts] => Error deleting token: ${e instanceof Error ? e.message : String(e)}`);
-                logger.error(`[daikin.ts] => Please manually delete the file: ${(0, tokenPaths_1.getTokenFilePath)()}`);
-            }
-            process.exit(1);
+            await (0, authFailure_1.handleInvalidGrantShutdown)('error handler');
         }
-        else if (isAuthFailure(error)) {
+        else if ((0, authFailure_1.isAuthFailure)(error)) {
             logger.error(`[daikin.ts] => Daikin client authentication error: ${errorMessage}`);
             logger.error('[daikin.ts] => Shutting down daemon due to authentication failure.');
-            process.exit(1);
+            await (0, shutdown_1.requestShutdown)(1, 'authentication failure');
         }
     });
     global.daikinClient = daikinClient;
@@ -304,7 +271,7 @@ async function startDaikinAPI() {
         const { rateLimiter } = await Promise.resolve().then(() => __importStar(require("./rateLimiter")));
         await rateLimiter.loadRateLimitFromCache();
         logger.info("[daikin.ts] => Initializing system bridge");
-        await initializeSystemBridge([]);
+        await (0, systemBridgePublisher_1.initializeSystemBridge)([]);
         const localConfig = (0, local_1.resolveLocalConfig)(config.daikin);
         (0, local_1.initLocalDeviceRegistry)(localConfig);
         if (localConfig.enabled) {
@@ -315,31 +282,29 @@ async function startDaikinAPI() {
             logger.info("[daikin.ts] => Starting in local-only mode (no Onecta authentication)");
             try {
                 devices = await getDevices(false, "startup_local_only");
+                await subscribeDevices(devices ?? []);
+                (0, mqtt_2.setMqttRepublishHandler)(async () => {
+                    const cachedDevices = await cache.get('devices');
+                    const list = withLocalOnlyDevices(cachedDevices);
+                    if (list.length) {
+                        await sendDevice(list, false, 'mqtt_reconnect_republish');
+                    }
+                    await (0, systemBridgePublisher_1.updateSystemBridge)();
+                });
                 if (!devices || devices.length === 0) {
-                    logger.warn("[daikin.ts] => No local devices found — check daikin.local.devices IPs");
-                    await updateSystemBridge(null, []);
+                    logger.warn("[daikin.ts] => No local devices reachable yet — check daikin.local.devices IPs (retried every probeIntervalMinutes)");
+                    await (0, systemBridgePublisher_1.updateSystemBridge)(null, []);
                     return;
                 }
                 logger.info(`[daikin.ts] => Found ${devices.length} local device(s)`);
-                await subscribeDevices(devices);
                 await generateConfig(devices);
                 await sendDevice(devices, false, "startup_initial_send");
-                await updateSystemBridge(null, devices);
+                await (0, systemBridgePublisher_1.updateSystemBridge)(null, devices);
                 logger.info("[daikin.ts] => Local-only Daikin API started successfully");
-                (0, mqtt_2.setMqttRepublishHandler)(async () => {
-                    const cachedDevices = await cache.get('devices');
-                    const locals = (await cache.get('localOnlyDevices'));
-                    const list = [...(cachedDevices ?? []), ...(locals ?? [])];
-                    const byId = new Map(list.map((d) => [d.getId(), d]));
-                    if (byId.size) {
-                        await sendDevice(Array.from(byId.values()), false, 'mqtt_reconnect_republish');
-                    }
-                    await updateSystemBridge();
-                });
             }
             catch (localError) {
                 logger.error(`[daikin.ts] => Local-only startup error: ${localError instanceof Error ? localError.message : String(localError)}`);
-                await updateSystemBridge(null, devices || []);
+                await (0, systemBridgePublisher_1.updateSystemBridge)(null, devices || []);
             }
             return;
         }
@@ -353,7 +318,7 @@ async function startDaikinAPI() {
                     logger.info('[daikin.ts] => Mobile App authentication successful');
                 }
                 catch (authError) {
-                    failAuthStartup(`[daikin.ts] => Mobile App authentication failed: ${authError instanceof Error ? authError.message : String(authError)}`);
+                    (0, authFailure_1.failAuthStartup)(`[daikin.ts] => Mobile App authentication failed: ${authError instanceof Error ? authError.message : String(authError)}`);
                 }
             }
         }
@@ -371,7 +336,7 @@ async function startDaikinAPI() {
             devices = await getDevices(false, "startup_devices_load");
             if (!devices || devices.length === 0) {
                 logger.warn("[daikin.ts] => No devices found");
-                await updateSystemBridge(null, []);
+                await (0, systemBridgePublisher_1.updateSystemBridge)(null, []);
                 return;
             }
             logger.info(`[daikin.ts] => Found ${devices.length} device(s)`);
@@ -381,7 +346,7 @@ async function startDaikinAPI() {
             await generateConfig(devices);
             logger.info("[daikin.ts] => Sending initial data values");
             await sendDevice(devices, false, "startup_initial_send");
-            await updateSystemBridge(null, devices);
+            await (0, systemBridgePublisher_1.updateSystemBridge)(null, devices);
             if (authMode === constants_1.AUTH_MODE_MOBILE_APP && (config.daikin.enableWebSocket ?? true)) {
                 try {
                     await daikinClient.enableWebSocket();
@@ -396,44 +361,48 @@ async function startDaikinAPI() {
                 if (cachedDevices?.length) {
                     await sendDevice(cachedDevices, false, 'mqtt_reconnect_republish');
                 }
-                await updateSystemBridge();
+                await (0, systemBridgePublisher_1.updateSystemBridge)();
             });
         }
         catch (apiError) {
-            if (isAuthFailure(apiError)) {
-                failAuthStartup(`[daikin.ts] => Authentication failed during API startup: ${apiError instanceof Error ? apiError.message : String(apiError)}`);
+            if ((0, authFailure_1.isAuthFailure)(apiError)) {
+                (0, authFailure_1.failAuthStartup)(`[daikin.ts] => Authentication failed during API startup: ${apiError instanceof Error ? apiError.message : String(apiError)}`);
             }
             logger.error(`[daikin.ts] => Error during API operations: ${apiError instanceof Error ? apiError.message : String(apiError)}`);
             if (apiError instanceof Error && apiError.stack) {
                 logger.debug(`[daikin.ts] => Stack trace: ${apiError.stack}`);
             }
-            await updateSystemBridge(null, devices || []);
+            await (0, systemBridgePublisher_1.updateSystemBridge)(null, devices || []);
         }
     }
     catch (error) {
-        if (isAuthFailure(error)) {
-            failAuthStartup(`[daikin.ts] => Critical authentication error during API startup: ${error instanceof Error ? error.message : String(error)}`);
+        if ((0, authFailure_1.isAuthFailure)(error)) {
+            (0, authFailure_1.failAuthStartup)(`[daikin.ts] => Critical authentication error during API startup: ${error instanceof Error ? error.message : String(error)}`);
         }
         logger.error(`[daikin.ts] => Critical error during API startup: ${error instanceof Error ? error.message : String(error)}`);
         if (error instanceof Error && error.stack) {
             logger.debug(`[daikin.ts] => Stack trace: ${error.stack}`);
         }
         try {
-            await initializeSystemBridge([]);
+            await (0, systemBridgePublisher_1.initializeSystemBridge)([]);
         }
         catch (bridgeError) {
             logger.error(`[daikin.ts] => Failed to initialize system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
         }
     }
 }
-async function subscribeDevices(devices) {
-    for (let dev of devices) {
-        let subscribeTopic = config.mqtt.topic + "/" + dev.getId() + "/set";
+function subscribeDeviceSetTopics(devices) {
+    for (const dev of devices) {
+        const subscribeTopic = config.mqtt.topic + "/" + dev.getId() + "/set";
         mqttClient.subscribe(subscribeTopic, function (err) {
             if (!err)
                 logger.info("[daikin.ts] => Subscribe to " + subscribeTopic);
         });
     }
+}
+async function subscribeDevices(devices) {
+    subscribeDeviceSetTopics(devices);
+    deviceTopicsReady = true;
     const systemBridgeSetTopic = config.mqtt.topic + "/" + instanceId_1.INSTANCE_ID + "/set";
     mqttClient.subscribe(systemBridgeSetTopic, function (err) {
         if (!err)
@@ -456,7 +425,7 @@ async function subscribeDevices(devices) {
                 try {
                     data = JSON.parse(messageString);
                 }
-                catch (parseError) {
+                catch {
                     logger.error(`[daikin.ts] => JSON parsing error for system topic: ${topicString}. Message: ${messageString.substring(0, 100)}`);
                     return;
                 }
@@ -464,7 +433,7 @@ async function subscribeDevices(devices) {
                     logger.info(`[daikin.ts] => Refresh all devices command received from system bridge`);
                     try {
                         await sendDevice(null, true, "system_bridge_refresh_all");
-                        await updateSystemBridge();
+                        await (0, systemBridgePublisher_1.updateSystemBridge)();
                         logger.info(`[daikin.ts] => Refresh of all devices completed successfully`);
                     }
                     catch (refreshError) {
@@ -480,7 +449,7 @@ async function subscribeDevices(devices) {
                 logger.info("[daikin.ts] => Refresh command received, updating all devices");
                 try {
                     await sendDevice(null, true, "mqtt_refresh_legacy");
-                    await updateSystemBridge();
+                    await (0, systemBridgePublisher_1.updateSystemBridge)();
                 }
                 catch (refreshError) {
                     logger.error(`[daikin.ts] => Error during legacy refresh: ${refreshError instanceof Error ? refreshError.message : String(refreshError)}`);
@@ -489,21 +458,20 @@ async function subscribeDevices(devices) {
             }
             const cachedDevices = await cache.get('devices');
             const devicesList = (cachedDevices !== undefined && cachedDevices !== null)
-                ? cachedDevices
+                ? withLocalOnlyDevices(cachedDevices)
                 : await getDevices();
-            for (let dev of devicesList) {
+            for (const dev of devicesList) {
                 const deviceId = dev.getId();
                 const deviceSetTopic = `${config.mqtt.topic}/${deviceId}/set`;
                 if (topicString !== deviceSetTopic) {
                     continue;
                 }
                 logger.debug(`[daikin.ts] => Processing message for device: ${deviceId}`);
-                let gateway = getModels(dev);
                 let eventData;
                 try {
                     eventData = JSON.parse(messageString);
                 }
-                catch (parseError) {
+                catch {
                     logger.error(`[daikin.ts] => JSON parsing error for device ${deviceId}, topic: ${topicString}. Message: ${messageString.substring(0, 100)}`);
                     break;
                 }
@@ -536,16 +504,13 @@ function isLanRefreshTarget(device) {
 }
 async function refreshLocalDevices(reason = 'local_polling') {
     try {
+        const registry = (0, local_1.getLocalDeviceRegistry)();
+        if (registry?.enabled) {
+            await loadPendingLocalOnlyDevices(registry);
+        }
         const cloudOrMerged = (await cache.get('devices'));
-        const localOnly = (await cache.get('localOnlyDevices'));
-        const byId = new Map();
-        for (const d of cloudOrMerged ?? []) {
-            byId.set(d.getId(), d);
-        }
-        for (const d of localOnly ?? []) {
-            byId.set(d.getId(), d);
-        }
-        const targets = Array.from(byId.values()).filter(isLanRefreshTarget);
+        const allDevices = withLocalOnlyDevices(cloudOrMerged);
+        const targets = allDevices.filter(isLanRefreshTarget);
         if (targets.length === 0) {
             logger.debug(`[daikin.ts] => refreshLocalDevices (${reason}): no LAN targets`);
             return;
@@ -553,20 +518,23 @@ async function refreshLocalDevices(reason = 'local_polling') {
         logger.info(`[daikin.ts] => refreshLocalDevices (${reason}): ${targets.length} device(s)`);
         for (const device of targets) {
             const deviceId = device.getId();
+            if (!(0, local_1.shouldTryLan)(device)) {
+                logger.debug(`[daikin.ts] => LAN refresh skipped for ${deviceId}: last probe failed, waiting for reprobe interval`);
+                continue;
+            }
             try {
-                await device.updateData();
+                await (0, local_1.updateDeviceFromLan)(device);
                 await cache.set(`device_${deviceId}`, device, constants_2.DEVICE_CACHE_TTL_MS);
-                const gateway = getModels(device);
+                const gateway = (0, gatewayFactory_1.getModels)(device);
                 await (0, mqtt_1.publishToMQTT)(deviceId, JSON.stringify(gateway));
             }
             catch (deviceError) {
                 logger.warn(`[daikin.ts] => LAN refresh failed for ${deviceId}: ${deviceError instanceof Error ? deviceError.message : String(deviceError)}`);
             }
         }
-        const allDevices = Array.from(byId.values());
         await cache.set('devices', allDevices, constants_2.DEVICE_CACHE_TTL_MS);
         try {
-            await updateSystemBridge(null, allDevices);
+            await (0, systemBridgePublisher_1.updateSystemBridge)(null, allDevices);
         }
         catch (bridgeError) {
             logger.debug(`[daikin.ts] => System bridge update after LAN refresh failed: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
@@ -579,9 +547,7 @@ async function refreshLocalDevices(reason = 'local_polling') {
 async function refreshSingleDevice(deviceId, reason) {
     try {
         const devices = await cache.get('devices');
-        const localOnly = (await cache.get('localOnlyDevices'));
-        const device = devices?.find((dev) => dev.getId() === deviceId) ??
-            localOnly?.find((dev) => dev.getId() === deviceId);
+        const device = withLocalOnlyDevices(devices).find((dev) => dev.getId() === deviceId);
         if (!device) {
             return false;
         }
@@ -590,15 +556,20 @@ async function refreshSingleDevice(deviceId, reason) {
             return false;
         }
         logger.info(`[daikin.ts] => Partial refresh for device ${deviceId} (reason: ${reason}${lanTarget ? ', LAN' : ''})`);
-        await device.updateData();
+        if (lanTarget) {
+            await (0, local_1.refreshDevicePreferLan)(device, reason);
+        }
+        else {
+            await device.updateData();
+        }
         if (devices?.length) {
             await cache.set('devices', devices, constants_2.DEVICE_CACHE_TTL_MS);
         }
         await cache.set(`device_${deviceId}`, device, 10800000);
-        const gateway = getModels(device);
+        const gateway = (0, gatewayFactory_1.getModels)(device);
         await (0, mqtt_1.publishToMQTT)(deviceId, JSON.stringify(gateway));
         if (devices?.length) {
-            await updateSystemBridge(null, devices);
+            await (0, systemBridgePublisher_1.updateSystemBridge)(null, devices);
         }
         return true;
     }
@@ -627,11 +598,11 @@ async function sendDevice(devices = null, cron = false, reason = "unspecified", 
             ? devices.filter((dev) => onlyDeviceIds.includes(dev.getId()))
             : devices;
         logger.debug(`[daikin.ts] => Sending ${devicesToPublish.length} device(s) to MQTT (reason: ${reason})`);
-        for (let dev of devicesToPublish) {
+        for (const dev of devicesToPublish) {
             const deviceId = dev.getId();
             try {
                 await cache.set(`device_${deviceId}`, dev, constants_2.DEVICE_CACHE_TTL_MS);
-                let gateway = getModels(dev);
+                const gateway = (0, gatewayFactory_1.getModels)(dev);
                 const gatewayJson = JSON.stringify(gateway);
                 await (0, mqtt_1.publishToMQTT)(deviceId, gatewayJson);
                 logger.debug(`[daikin.ts] => Device ${deviceId} published successfully to MQTT`);
@@ -655,7 +626,7 @@ async function sendDevice(devices = null, cron = false, reason = "unspecified", 
             logger.error(`[daikin.ts] => Error recording periodic refresh timestamp: ${periodicError instanceof Error ? periodicError.message : String(periodicError)}`);
         }
         try {
-            await updateSystemBridge(null, devices);
+            await (0, systemBridgePublisher_1.updateSystemBridge)(null, devices);
         }
         catch (bridgeError) {
             logger.error(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
@@ -669,149 +640,6 @@ async function sendDevice(devices = null, cron = false, reason = "unspecified", 
         throw error;
     }
 }
-function detectGatewayModel(devices) {
-    try {
-        const gatewayModelInfo = devices.getData('gateway', 'modelInfo', null);
-        if (gatewayModelInfo !== null && gatewayModelInfo !== undefined) {
-            return gatewayModelInfo.value;
-        }
-        const zeroModelInfo = devices.getData('0', 'modelInfo', null);
-        if (zeroModelInfo !== null && zeroModelInfo !== undefined) {
-            return zeroModelInfo.value;
-        }
-    }
-    catch (error) {
-        logger.warn(`[daikin.ts] => Error retrieving modelInfo: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    return undefined;
-}
-function createStaticGatewayInstance(devices, model) {
-    switch (model) {
-        case 'BRP069C4x':
-            return new gateway_1.BRP069C4x(devices);
-        case 'BRP069A62':
-            return new gateway_1.BRP069A62(devices);
-        case 'BRP069A78':
-            return new gateway_1.BRP069A78(devices);
-        case 'BRP069B4x':
-            return new gateway_1.BRP069B4x(devices);
-        case 'BRP069A4x':
-            return new gateway_1.BRP069A4x(devices);
-        case 'BRP069A61':
-            return new gateway_1.BRP069A61(devices);
-        case 'BRP069C41':
-            return new gateway_1.BRP069C41(devices);
-        case 'BRP069C8x':
-            return new gateway_1.BRP069C8x(devices);
-        default:
-            return undefined;
-    }
-}
-function instantiateGateway(devices) {
-    const deviceId = devices.getId();
-    const gatewayModelRaw = detectGatewayModel(devices);
-    const gatewayModelResolved = gatewayModelRaw ? (0, gateway_1.resolveGatewayModel)(gatewayModelRaw) : null;
-    if (gatewayModelResolved) {
-        const staticGateway = createStaticGatewayInstance(devices, gatewayModelResolved);
-        if (staticGateway) {
-            return {
-                gateway: staticGateway,
-                supportStatus: 'full',
-                cacheKey: gatewayModelResolved,
-                gatewayModelRaw,
-                gatewayModelResolved,
-            };
-        }
-    }
-    if (config.system?.dynamicFallback !== false) {
-        const dynamicGateway = new gateway_1.DynamicGateway(devices);
-        if (dynamicGateway.getCharacteristicDefs().length > 0) {
-            logger.info(`[daikin.ts] => Using DynamicGateway for model: ${gatewayModelRaw ?? 'unknown'} (device ${deviceId})`);
-            return {
-                gateway: dynamicGateway,
-                supportStatus: 'partial',
-                cacheKey: 'DynamicGateway',
-                gatewayModelRaw,
-                gatewayModelResolved: null,
-            };
-        }
-        logger.warn(`[daikin.ts] => DynamicGateway produced no characteristics for device ${deviceId}, using UnsupportedGateway`);
-    }
-    logger.warn(`[daikin.ts] => Unsupported model for device ${deviceId}: ${gatewayModelRaw ?? 'unknown'}`);
-    return {
-        gateway: new gateway_1.UnsupportedGateway(devices),
-        supportStatus: 'unsupported',
-        cacheKey: 'UnsupportedGateway',
-        gatewayModelRaw,
-        gatewayModelResolved: gatewayModelResolved,
-    };
-}
-function getModels(devices) {
-    try {
-        if (!devices) {
-            throw new Error('Device null or undefined in getModels');
-        }
-        const deviceId = devices.getId();
-        const gatewayModelRaw = detectGatewayModel(devices);
-        let cacheKey;
-        if (!gatewayModelRaw) {
-            if (config.system?.dynamicFallback === false) {
-                logger.warn(`[daikin.ts] => No modelInfo found for device ${deviceId}`);
-            }
-            cacheKey = config.system?.dynamicFallback === false ? 'UnsupportedGateway' : 'DynamicGateway';
-        }
-        else {
-            const resolved = (0, gateway_1.resolveGatewayModel)(gatewayModelRaw);
-            cacheKey = resolved ?? (config.system?.dynamicFallback === false ? 'UnsupportedGateway' : 'DynamicGateway');
-            logger.debug(`[daikin.ts] => Model detected: ${gatewayModelRaw} (resolved: ${resolved ?? 'dynamic'}) for device ${deviceId}`);
-        }
-        const cached = gatewayCache.get(deviceId);
-        if (cached && cached.model === cacheKey) {
-            (0, gateway_1.convertDaikinDevice)(devices, cached.gateway);
-            const supportCommandsChanged = (0, gateway_1.enrichDeviceSupport)(devices, cached.gateway, {
-                supportStatus: cached.supportStatus,
-                gatewayModelRaw: cached.gatewayModelRaw,
-                gatewayModelResolved: cached.gatewayModelResolved,
-            });
-            if (supportCommandsChanged && config.integration?.jeedom) {
-                void (0, converter_1.makeDefineFile)(cached.gateway, devices);
-            }
-            return cached.gateway;
-        }
-        const { gateway, supportStatus, cacheKey: instanceKey, gatewayModelResolved } = instantiateGateway(devices);
-        const supportCommandsChanged = (0, gateway_1.enrichDeviceSupport)(devices, gateway, {
-            supportStatus,
-            gatewayModelRaw,
-            gatewayModelResolved,
-        });
-        if (supportCommandsChanged && config.integration?.jeedom) {
-            void (0, converter_1.makeDefineFile)(gateway, devices);
-        }
-        gatewayCache.set(deviceId, {
-            model: instanceKey,
-            gateway,
-            supportStatus,
-            gatewayModelRaw,
-            gatewayModelResolved,
-        });
-        return gateway;
-    }
-    catch (error) {
-        logger.error(`[daikin.ts] => Critical error in getModels: ${error instanceof Error ? error.message : String(error)}`);
-        if (error instanceof Error && error.stack) {
-            logger.debug(`[daikin.ts] => Stack trace: ${error.stack}`);
-        }
-        if (devices) {
-            const fallback = new gateway_1.UnsupportedGateway(devices);
-            const supportCommandsChanged = (0, gateway_1.enrichDeviceSupport)(devices, fallback, { supportStatus: 'unsupported' });
-            if (supportCommandsChanged && config.integration?.jeedom) {
-                void (0, converter_1.makeDefineFile)(fallback, devices);
-            }
-            return fallback;
-        }
-        throw error;
-    }
-}
 async function generateConfig(devices) {
     try {
         if (!devices || devices.length === 0) {
@@ -819,10 +647,10 @@ async function generateConfig(devices) {
             return;
         }
         logger.debug(`[daikin.ts] => Generating configuration for ${devices.length} device(s)`);
-        for (let device of devices) {
+        for (const device of devices) {
             const deviceId = device.getId();
             try {
-                let module = getModels(device);
+                const module = (0, gatewayFactory_1.getModels)(device);
                 if (module) {
                     await (0, converter_1.makeDefineFile)(module, device);
                     logger.debug(`[daikin.ts] => Configuration generated successfully for device ${deviceId}`);
@@ -854,26 +682,13 @@ async function mergeLocalDevices(devices) {
         return devices;
     }
     await (0, local_1.attachLocalToCloudDevices)(devices, registry);
-    let localOnly = (await cache.get('localOnlyDevices'));
-    const pending = registry.getPendingLocalIps();
-    if (pending.length > 0) {
-        const newly = await (0, local_1.loadLocalOnlyDevices)(registry);
-        const byId = new Map();
-        for (const d of localOnly ?? []) {
-            byId.set(d.getId(), d);
-        }
-        for (const d of newly) {
-            byId.set(d.getId(), d);
-        }
-        localOnly = Array.from(byId.values());
-        await cache.set('localOnlyDevices', localOnly, constants_2.DEVICE_CACHE_TTL_MS);
+    await loadPendingLocalOnlyDevices(registry);
+    const merged = withLocalOnlyDevices(devices);
+    const extras = merged.length - devices.length;
+    if (extras > 0) {
+        logger.info(`[daikin.ts] => Merged ${extras} local-only device(s)`);
     }
-    const cloudIds = new Set(devices.map((d) => d.getId()));
-    const extras = (localOnly ?? []).filter((d) => !cloudIds.has(d.getId()));
-    if (extras.length > 0) {
-        logger.info(`[daikin.ts] => Merged ${extras.length} local-only device(s)`);
-    }
-    return [...devices, ...extras];
+    return merged;
 }
 async function getDevices(force = false, reason = "unspecified") {
     try {
@@ -938,20 +753,19 @@ async function getDevices(force = false, reason = "unspecified") {
                     logger.info(`[daikin.ts] => Energy stats refresh: ${electricalCount}/${freshDevices.length} device(s) with electrical data`);
                 }
                 await cache.set('devices', freshDevices, constants_2.DEVICE_CACHE_TTL_MS);
+                const localOnlyIds = new Set(getLocalOnlyDevices().map((d) => d.getId()));
                 if (devices && devices.length) {
-                    logger.debug(`[daikin.ts] => Invalidating cache for ${devices.length} previous device(s)`);
-                    for (const dev of devices) {
+                    const previousCloud = devices.filter((dev) => !localOnlyIds.has(dev.getId()));
+                    logger.debug(`[daikin.ts] => Invalidating cache for ${previousCloud.length} previous cloud device(s)`);
+                    for (const dev of previousCloud) {
                         await cache.del(`device_${dev.getId()}`);
-                        gatewayCache.delete(dev.getId());
+                        (0, gatewayFactory_1.deleteGatewayCacheEntry)(dev.getId());
                     }
                 }
-                const freshIds = new Set(freshDevices.map((d) => d.getId()));
-                for (const cachedId of gatewayCache.keys()) {
-                    if (!freshIds.has(cachedId)) {
-                        gatewayCache.delete(cachedId);
-                    }
-                }
-                return mergeLocalDevices(freshDevices);
+                (0, gatewayFactory_1.pruneGatewayCache)(new Set([...freshDevices.map((d) => d.getId()), ...localOnlyIds]));
+                const merged = await mergeLocalDevices(freshDevices);
+                await cache.set('devices', merged, constants_2.DEVICE_CACHE_TTL_MS);
+                return merged;
             }
             catch (cloudError) {
                 const errorMessage = cloudError instanceof Error ? cloudError.message : String(cloudError);
@@ -960,35 +774,10 @@ async function getDevices(force = false, reason = "unspecified") {
                     errorMessage.includes("authorization timeout") ||
                     errorString.includes("Authorization time out") ||
                     errorString.includes("authorization timeout")) {
-                    await handleAuthorizationTimeoutShutdown('getDevices');
+                    await (0, authFailure_1.handleAuthorizationTimeoutShutdown)('getDevices');
                 }
                 else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || cloudError?.error === "invalid_grant") {
-                    try {
-                        logger.error('[daikin.ts] => Invalid token detected (invalid_grant) in getDevices, deleting old token and shutting down');
-                        const tokenPath = (0, tokenPaths_1.getTokenFilePath)();
-                        if (fs_1.default.existsSync(tokenPath)) {
-                            fs_1.default.unlinkSync(tokenPath);
-                            logger.info(`[daikin.ts] => Token file deleted: ${tokenPath}`);
-                        }
-                        else {
-                            logger.warn(`[daikin.ts] => Token file does not exist: ${tokenPath}`);
-                        }
-                        try {
-                            await updateSystemBridge(null, [], {
-                                authorizationRequest: true,
-                                authorizationTimeout: false
-                            });
-                        }
-                        catch (bridgeError) {
-                            logger.debug(`[daikin.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
-                        }
-                        logger.error('[daikin.ts] => Token deleted. Shutting down daemon. Please restart the application to trigger a new authorization request.');
-                    }
-                    catch (deleteError) {
-                        logger.error(`[daikin.ts] => Error deleting token: ${deleteError instanceof Error ? deleteError.message : String(deleteError)}`);
-                        logger.error(`[daikin.ts] => Please manually delete the file: ${(0, tokenPaths_1.getTokenFilePath)()}`);
-                    }
-                    process.exit(1);
+                    await (0, authFailure_1.handleInvalidGrantShutdown)('getDevices');
                 }
                 logger.error(`[daikin.ts] => Error retrieving devices from cloud: ${errorMessage}`);
                 if (cloudError instanceof Error && cloudError.stack) {
@@ -1015,165 +804,6 @@ async function getDevices(force = false, reason = "unspecified") {
         logger.error(`[daikin.ts] => Critical error retrieving devices: ${error instanceof Error ? error.message : String(error)}`);
         if (error instanceof Error && error.stack) {
             logger.debug(`[daikin.ts] => Stack trace: ${error.stack}`);
-        }
-        throw error;
-    }
-}
-async function initializeSystemBridge(devices) {
-    const systemBridge = new gateway_1.SystemBridge();
-    systemBridge.device.id = instanceId_1.INSTANCE_ID;
-    systemBridge.device.serialNumber = instanceId_1.INSTANCE_ID;
-    await updateSystemBridge(null, devices, undefined, systemBridge);
-}
-async function updateSystemBridge(rateLimitStatus, devices, authorizationInfo, existingBridge) {
-    const systemBridge = existingBridge || new gateway_1.SystemBridge();
-    if (!existingBridge) {
-        systemBridge.device.id = instanceId_1.INSTANCE_ID;
-        systemBridge.device.serialNumber = instanceId_1.INSTANCE_ID;
-    }
-    if (rateLimitStatus) {
-        systemBridge.rateLimitMinute = rateLimitStatus.limitMinute;
-        systemBridge.rateRemainingMinute = rateLimitStatus.remainingMinute;
-        systemBridge.rateLimitDay = rateLimitStatus.limitDay;
-        systemBridge.rateRemainingDay = rateLimitStatus.remainingDay;
-    }
-    else {
-        const [limitMinute, remainingMinute, limitDay, remainingDay] = await Promise.all([
-            cache.get('rate/limitMinute'),
-            cache.get('rate/remainingMinute'),
-            cache.get('rate/limitDay'),
-            cache.get('rate/remainingDay')
-        ]);
-        if (limitMinute !== undefined)
-            systemBridge.rateLimitMinute = Number(limitMinute);
-        if (remainingMinute !== undefined)
-            systemBridge.rateRemainingMinute = Number(remainingMinute);
-        if (limitDay !== undefined)
-            systemBridge.rateLimitDay = Number(limitDay);
-        if (remainingDay !== undefined)
-            systemBridge.rateRemainingDay = Number(remainingDay);
-    }
-    if (authorizationInfo) {
-        if (authorizationInfo.authorizationUrl !== undefined) {
-            systemBridge.authorizationUrl = authorizationInfo.authorizationUrl;
-            await cache.set('authorizationUrl', authorizationInfo.authorizationUrl);
-        }
-        if (authorizationInfo.authorizationRequest !== undefined) {
-            systemBridge.authorizationRequest = authorizationInfo.authorizationRequest;
-            await cache.set('authorizationRequest', authorizationInfo.authorizationRequest);
-        }
-        if (authorizationInfo.authorizationTimeout !== undefined) {
-            systemBridge.authorizationTimeout = authorizationInfo.authorizationTimeout;
-            await cache.set('authorizationTimeout', authorizationInfo.authorizationTimeout);
-        }
-    }
-    else {
-        const [authUrl, authRequest, authTimeout] = await Promise.all([
-            cache.get('authorizationUrl'),
-            cache.get('authorizationRequest'),
-            cache.get('authorizationTimeout')
-        ]);
-        if (authUrl !== undefined)
-            systemBridge.authorizationUrl = String(authUrl);
-        if (authRequest !== undefined)
-            systemBridge.authorizationRequest = Boolean(authRequest);
-        if (authTimeout !== undefined)
-            systemBridge.authorizationTimeout = Boolean(authTimeout);
-    }
-    const authPending = authorizationInfo?.authorizationRequest === true
-        || authorizationInfo?.authorizationTimeout === true;
-    const cachedAuthRequest = authPending ? true : Boolean(await cache.get('authorizationRequest'));
-    const skipDeviceFetch = authPending || cachedAuthRequest;
-    if (devices === null || devices === undefined) {
-        if (skipDeviceFetch) {
-            devices = [];
-        }
-        else {
-            try {
-                const cachedDevices = await cache.get('devices');
-                if (cachedDevices && Array.isArray(cachedDevices) && cachedDevices.length > 0) {
-                    devices = cachedDevices;
-                }
-                else {
-                    if (global.daikinClient) {
-                        try {
-                            devices = await getDevices(false, "system_bridge_auto_update");
-                        }
-                        catch (getDevicesError) {
-                            logger.debug(`[daikin.ts] => Could not retrieve devices for system bridge update: ${getDevicesError instanceof Error ? getDevicesError.message : String(getDevicesError)}`);
-                            devices = [];
-                        }
-                    }
-                    else {
-                        devices = [];
-                    }
-                }
-            }
-            catch (error) {
-                logger.debug(`[daikin.ts] => Error retrieving devices for system bridge: ${error instanceof Error ? error.message : String(error)}`);
-                devices = [];
-            }
-        }
-    }
-    if (devices && devices.length) {
-        try {
-            const modulesInfo = devices.map(dev => {
-                try {
-                    const modelInfo = dev.getData('gateway', 'modelInfo', null)?.value || dev.getData('0', 'modelInfo', null)?.value || 'Unknown';
-                    const gateway = getModels(dev);
-                    const deviceInfo = gateway._device;
-                    return {
-                        id: dev.getId(),
-                        model: modelInfo,
-                        name: dev.getData('climateControl', 'name', null)?.value || dev.getId(),
-                        supportStatus: deviceInfo?.supportStatus ?? 'unknown',
-                        configCoverage: deviceInfo?.configCoverage ?? 'unknown',
-                    };
-                }
-                catch (devError) {
-                    logger.debug(`[daikin.ts] => Error getting device info: ${devError instanceof Error ? devError.message : String(devError)}`);
-                    return {
-                        id: dev.getId ? dev.getId() : 'unknown',
-                        model: 'Unknown',
-                        name: dev.getId ? dev.getId() : 'unknown'
-                    };
-                }
-            });
-            systemBridge.modulesCount = modulesInfo.length;
-            systemBridge.modulesList = JSON.stringify(modulesInfo);
-        }
-        catch (mapError) {
-            logger.debug(`[daikin.ts] => Error mapping devices info: ${mapError instanceof Error ? mapError.message : String(mapError)}`);
-            systemBridge.modulesCount = 0;
-            systemBridge.modulesList = "[]";
-        }
-    }
-    else {
-        systemBridge.modulesCount = 0;
-        systemBridge.modulesList = "[]";
-    }
-    systemBridge.unsupportedModulesCount = 0;
-    systemBridge.unsupportedModulesList = '[]';
-    systemBridge.apiBudgetStatus = await (0, requestBudget_1.getBudgetStatus)();
-    systemBridge.skippedRefreshCount = await (0, requestBudget_1.getSkippedRefreshCount)();
-    systemBridge.authMode = (0, requestBudget_1.getConfiguredAuthMode)();
-    systemBridge.dailyQuotaLimit = (0, requestBudget_1.getDefaultDailyQuotaLimit)();
-    systemBridge.webSocketConnected = global.daikinClient?.isWebSocketConnected?.() ?? Boolean(await cache.get('ws/connected'));
-    const { getNextPollingAt } = await Promise.resolve().then(() => __importStar(require('./cron')));
-    systemBridge.nextPollingAt = getNextPollingAt();
-    await publishSystemBridge(systemBridge);
-}
-async function publishSystemBridge(systemBridge) {
-    try {
-        if (config.integration?.jeedom) {
-            await (0, converter_1.makeDefineFile)(systemBridge, null);
-        }
-        await (0, mqtt_1.publishToMQTT)(instanceId_1.INSTANCE_ID, JSON.stringify(systemBridge));
-    }
-    catch (error) {
-        if ((0, shutdown_1.isShuttingDown)()) {
-            logger.debug(`[daikin.ts] => Skipping system bridge publish during shutdown`);
-            return;
         }
         throw error;
     }

@@ -116,6 +116,53 @@ function mapLanToClimateState(control, sensor = {}) {
         rawControl: { ...control },
     };
 }
+const DEFAULT_FIXED_FAN_SPEED = 3;
+const DEFAULT_STEMP = '22.0';
+const DEFAULT_DRY_SHUM = '50';
+function extractOperationMode(dataPointPath) {
+    const match = /\/operationModes\/([^/]+)\//.exec(dataPointPath ?? '');
+    if (!match) {
+        return null;
+    }
+    const mode = match[1];
+    return mode in CLOUD_MODE_TO_DOC ? mode : null;
+}
+function isUsableMemory(raw) {
+    return raw !== undefined && raw !== '' && raw !== '-';
+}
+function resolveModeSetpoints(current, docMode, next) {
+    const memTemp = current[`dt${docMode}`];
+    const memHum = current[`dh${docMode}`];
+    const cloudMode = docModeToCloud(docMode);
+    if (cloudMode === 'fanOnly') {
+        return {
+            stemp: isUsableMemory(memTemp) ? memTemp : '--',
+            shum: isUsableMemory(memHum) ? memHum : '--',
+        };
+    }
+    if (cloudMode === 'dry') {
+        const shum = parseOptionalNumber(next.shum) !== null ? next.shum : DEFAULT_DRY_SHUM;
+        return {
+            stemp: isUsableMemory(memTemp) ? memTemp : 'M',
+            shum: isUsableMemory(memHum) ? memHum : shum,
+        };
+    }
+    const stemp = isUsableMemory(memTemp) && memTemp !== '--' && memTemp !== 'M'
+        ? memTemp
+        : parseOptionalNumber(next.stemp) !== null
+            ? next.stemp
+            : DEFAULT_STEMP;
+    const shum = isUsableMemory(memHum) && memHum !== '--'
+        ? memHum
+        : parseOptionalNumber(next.shum) !== null
+            ? next.shum
+            : '0';
+    return { stemp, shum };
+}
+function rememberedFixedSpeed(current, docMode) {
+    const remembered = docFanToCloud(current[`dfr${docMode}`]);
+    return remembered.fixed ?? DEFAULT_FIXED_FAN_SPEED;
+}
 function applyCloudWriteToLanControl(current, write) {
     if (write.managementPoint !== 'climateControl') {
         return null;
@@ -134,10 +181,20 @@ function applyCloudWriteToLanControl(current, write) {
         return next;
     }
     if (dataPoint === 'operationMode' && typeof value === 'string') {
-        next.mode = cloudModeToDoc(value);
+        const docMode = cloudModeToDoc(value);
+        if (docMode !== next.mode) {
+            const setpoints = resolveModeSetpoints(current, docMode, next);
+            next.stemp = setpoints.stemp;
+            next.shum = setpoints.shum;
+        }
+        next.mode = docMode;
         return next;
     }
     if (dataPoint === 'temperatureControl' && dataPointPath?.includes('roomTemperature')) {
+        const targetMode = extractOperationMode(dataPointPath);
+        if (targetMode && targetMode !== docModeToCloud(next.mode)) {
+            return null;
+        }
         const n = typeof value === 'number' ? value : Number(value);
         if (Number.isFinite(n)) {
             next.stemp = n.toFixed(1);
@@ -148,7 +205,8 @@ function applyCloudWriteToLanControl(current, write) {
         const fan = docFanToCloud(next.f_rate);
         const dir = docDirToCloud(next.f_dir);
         if (dataPointPath?.includes('fanSpeed/currentMode') && typeof value === 'string') {
-            next.f_rate = cloudFanToDoc(value, fan.fixed);
+            const fixed = value === 'fixed' && fan.fixed === null ? rememberedFixedSpeed(current, next.mode) : fan.fixed;
+            next.f_rate = cloudFanToDoc(value, fixed);
             return next;
         }
         if (dataPointPath?.includes('fanSpeed/modes/fixed')) {
@@ -169,6 +227,19 @@ function applyCloudWriteToLanControl(current, write) {
 }
 function leaf(value, settable = false, extra = {}) {
     return { value, settable, ...extra };
+}
+function buildSensoryLeaves(climate) {
+    const sensors = {};
+    if (climate.roomTemperature !== null) {
+        sensors.roomTemperature = leaf(climate.roomTemperature);
+    }
+    if (climate.outdoorTemperature !== null) {
+        sensors.outdoorTemperature = leaf(climate.outdoorTemperature);
+    }
+    if (climate.roomHumidity !== null) {
+        sensors.humidity = leaf(climate.roomHumidity);
+    }
+    return sensors;
 }
 const OPERATION_MODES = ['fanOnly', 'heating', 'cooling', 'auto', 'dry'];
 const FAN_MODES = ['auto', 'quiet', 'fixed'];
@@ -226,11 +297,7 @@ function buildLanDeviceDescription(opts) {
                 isInCautionState: leaf('off'),
                 powerfulMode: leaf('off', true),
                 sensoryData: {
-                    value: {
-                        roomTemperature: leaf(opts.climate.roomTemperature ?? 0),
-                        outdoorTemperature: leaf(opts.climate.outdoorTemperature ?? 0),
-                        humidity: leaf(opts.climate.roomHumidity ?? 0),
-                    },
+                    value: buildSensoryLeaves(opts.climate),
                 },
                 temperatureControl: {
                     value: {

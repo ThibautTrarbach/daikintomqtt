@@ -48,7 +48,7 @@ function isDeviceMetadataField(value) {
     return typeof value === 'object' && value !== null && 'managementPoint' in value && 'dataPoint' in value;
 }
 function convertDaikinDevice(device, gatewayClass) {
-    let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
+    const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
     createDeviceInfo(device, gatewayClass);
     Object.entries(data).forEach(entry => {
         const [key, value] = entry;
@@ -57,10 +57,10 @@ function convertDaikinDevice(device, gatewayClass) {
             if (value.multiple !== true) {
                 if (value.dataPointPath !== undefined) {
                     if (value.dataPoint == "consumptionData") {
-                        let datavalue = device.getData(value.managementPoint, value.dataPoint, value.dataPointPath);
+                        const datavalue = device.getData(value.managementPoint, value.dataPoint, value.dataPointPath);
                         if (datavalue) {
-                            let consumptionData = datavalue.value !== undefined ? datavalue.value : datavalue;
-                            let unit = datavalue.unit || consumptionData?.unit;
+                            const consumptionData = datavalue.value !== undefined ? datavalue.value : datavalue;
+                            const unit = datavalue.unit || consumptionData?.unit;
                             if (consumptionData && (consumptionData.heating || consumptionData.cooling)) {
                                 daikinValue = getConsumptionData(consumptionData, value.consumptionT, unit);
                                 if (!Array.isArray(daikinValue)) {
@@ -90,7 +90,7 @@ function convertDaikinDevice(device, gatewayClass) {
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, value.multipleValue.dataPointPath).value;
                 else
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint).value;
-                let dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
+                const dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
                 daikinValue = device.getData(value.managementPoint, value.dataPoint, dataPointPath).value ?? "auto";
             }
             if (value.converter != undefined) {
@@ -108,7 +108,7 @@ function convertDaikinDevice(device, gatewayClass) {
     });
 }
 function createDeviceInfo(device, gatewayClass) {
-    let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN_DEVICE, gatewayClass) || {};
+    const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN_DEVICE, gatewayClass) || {};
     Object.entries(data).forEach(entry1 => {
         const [key1, value1] = entry1;
         const gatewayRecord = gatewayClass;
@@ -286,14 +286,14 @@ async function eventValue(device, gatewayClass, events) {
 async function updateDaikinDevice(device, gatewayClass, events) {
     const deviceId = device.getId();
     logger.debug(`[BaseModules.ts] => updateDaikinDevice called for device ${deviceId}`);
-    let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
+    const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
     let allSucceeded = true;
     let atLeastOneUpdate = false;
     const changedKeys = events ? resolveMetadataKeysFromEvents(gatewayClass, events) : null;
     const entries = Object.entries(data).filter(([key]) => !changedKeys || changedKeys.has(key));
-    const operationModeEntry = entries.find(([key, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);
-    const onOffModeEntry = entries.find(([key, value]) => value.dataPoint === "onOffMode" && !value.dataPointPath);
-    const otherEntries = entries.filter(([key, value]) => {
+    const operationModeEntry = entries.find(([, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);
+    const onOffModeEntry = entries.find(([, value]) => value.dataPoint === "onOffMode" && !value.dataPointPath);
+    const otherEntries = entries.filter(([, value]) => {
         const isOperationMode = value.dataPoint === "operationMode" && !value.dataPointPath;
         const isOnOffMode = value.dataPoint === "onOffMode" && !value.dataPointPath;
         return !isOperationMode && !isOnOffMode;
@@ -346,7 +346,7 @@ async function updateDaikinDevice(device, gatewayClass, events) {
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, value.multipleValue.dataPointPath).value;
                 else
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, undefined).value;
-                let dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
+                const dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
                 updateMade = await validateDataPath(device, value, dataPointPath, propertyValue);
             }
             if (updateMade) {
@@ -393,7 +393,7 @@ async function validateData(device, def, value) {
             logger.error(`[BaseModules.ts] => Device ${deviceId} not found in cache`);
             return false;
         }
-        let params = deviceD.getData(def.managementPoint, def.dataPoint, undefined);
+        const params = deviceD.getData(def.managementPoint, def.dataPoint, undefined);
         if (!params) {
             logger.warn(`[BaseModules.ts] => Parameters not found for ${deviceId} - ${def.managementPoint}/${def.dataPoint}`);
             return false;
@@ -408,7 +408,7 @@ async function validateData(device, def, value) {
             logger.debug(`[BaseModules.ts] => Value identical to current value for ${deviceId} - ${def.managementPoint}/${def.dataPoint} (${params.value} === ${value}), skipping API call`);
             return false;
         }
-        let data = checkData(params, value);
+        const data = checkData(params, value);
         if (!data.isOK) {
             logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${def.managementPoint}/${def.dataPoint}, value: ${value}`);
             return false;
@@ -475,7 +475,7 @@ async function validateDataPath(device, def, dataPointPath, value) {
             logger.error(`[BaseModules.ts] => Device ${deviceId} not found in cache`);
             return false;
         }
-        let params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
+        const params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
         if (!params) {
             const normalizedPath = dataPointPath.startsWith('/') ? dataPointPath : `/${dataPointPath}`;
             logger.warn(`[BaseModules.ts] => Parameters not found for ${deviceId} - ${def.managementPoint}/${def.dataPoint}${normalizedPath}`);
@@ -488,7 +488,7 @@ async function validateDataPath(device, def, dataPointPath, value) {
             logger.debug(`[BaseModules.ts] => Value identical to current value for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath} (${params.value} === ${value}), skipping API call`);
             return false;
         }
-        let data = checkData(params, value);
+        const data = checkData(params, value);
         if (!data.isOK) {
             logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath}, value: ${value}`);
             return false;
@@ -522,7 +522,7 @@ async function validateDataPath(device, def, dataPointPath, value) {
     }
 }
 function checkData(params, value) {
-    let result = {
+    const result = {
         isOK: false,
         value: value
     };
@@ -603,7 +603,7 @@ function convertConsumption(values) {
     if (!values || values.length === 0) {
         return 0;
     }
-    let consumption = parseFloat(String(values.reduce((acc, currentValue) => acc + currentValue, 0)));
+    const consumption = parseFloat(String(values.reduce((acc, currentValue) => acc + currentValue, 0)));
     return Math.round((consumption + Number.EPSILON) * 100) / 100;
 }
 function convertConsumptionToKWh(values, unit) {
@@ -631,7 +631,7 @@ function getConsumptionData(values, consumptionT, unit) {
     if (!values) {
         return [];
     }
-    let result = [];
+    let result;
     switch (consumptionT) {
         case typeConstants_1.consumptionEnum.heatingDay:
             if (!values.heating || !values.heating.d) {

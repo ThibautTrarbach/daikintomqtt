@@ -2,22 +2,74 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getDeviceLocalMeta = getDeviceLocalMeta;
 exports.setDeviceLocalMeta = setDeviceLocalMeta;
+exports.hasLocalTransport = hasLocalTransport;
+exports.mergeDeviceLists = mergeDeviceLists;
+exports.shouldTryLan = shouldTryLan;
 exports.createLocalOnlyDevice = createLocalOnlyDevice;
+exports.updateDeviceFromLan = updateDeviceFromLan;
+exports.refreshDevicePreferLan = refreshDevicePreferLan;
 exports.attachLocalTransport = attachLocalTransport;
 exports.attachLocalToCloudDevices = attachLocalToCloudDevices;
 exports.loadLocalOnlyDevices = loadLocalOnlyDevices;
 const daikin_cloud_1 = require("../../daikin-cloud");
+const requestBudget_1 = require("../requestBudget");
+const writeQueue_1 = require("../writeQueue");
 const LanMapper_1 = require("./LanMapper");
+const LocalHttpClient_1 = require("./LocalHttpClient");
 const LanCompatibility_1 = require("./LanCompatibility");
 const META_KEY = '__daikinLocalMeta';
+const TRANSPORT_KEY = '__daikinLocalTransport';
+const DEFAULT_PROBE_INTERVAL_MS = 5 * 60 * 1000;
+const CLOUD_FALLBACK_REASON = 'lan_fallback';
 function getDeviceLocalMeta(device) {
     return device[META_KEY];
 }
 function setDeviceLocalMeta(device, meta) {
     device[META_KEY] = meta;
 }
+function getTransport(device) {
+    return device[TRANSPORT_KEY];
+}
+function hasLocalTransport(device) {
+    return getTransport(device) !== undefined;
+}
+function isLocalOnlyDevice(device) {
+    return getDeviceLocalMeta(device)?.localOnly === true || device.getId().startsWith('local-');
+}
+function mergeDeviceLists(...lists) {
+    const byId = new Map();
+    for (const list of lists) {
+        for (const device of list) {
+            if (!byId.has(device.getId())) {
+                byId.set(device.getId(), device);
+            }
+        }
+    }
+    return Array.from(byId.values());
+}
 function formatMacForId(mac) {
     return mac.replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+}
+function errorMessage(err) {
+    return err instanceof Error ? err.message : String(err);
+}
+function isUnreachableError(err) {
+    return !(err instanceof LocalHttpClient_1.LocalHttpError) || err.causeError !== undefined;
+}
+function recordProbe(state, ok) {
+    state.binding.lastProbeOk = ok;
+    state.binding.lastProbeAt = Date.now();
+}
+function shouldTryLan(device) {
+    const state = getTransport(device);
+    const meta = getDeviceLocalMeta(device);
+    if (!state || !meta?.ip) {
+        return false;
+    }
+    if (meta.localOnly || state.binding.lastProbeOk !== false) {
+        return true;
+    }
+    return Date.now() - (state.binding.lastProbeAt ?? 0) >= state.probeIntervalMs;
 }
 async function createLocalOnlyDevice(ip, client, cloudStub) {
     const basic = await client.getBasicInfo(ip);
@@ -53,8 +105,16 @@ async function createLocalOnlyDevice(ip, client, cloudStub) {
         lastControl: control,
         localOnly: true,
     });
-    attachLocalTransport(device, client, { ip, deviceId, accessMode: 'local', controlPath: 'local' });
-    return device;
+    const binding = {
+        ip,
+        deviceId,
+        accessMode: 'local',
+        controlPath: 'local',
+        lastProbeOk: true,
+        lastProbeAt: Date.now(),
+    };
+    attachLocalTransport(device, client, binding);
+    return { device, binding };
 }
 function decodeUriComponentSafe(value) {
     try {
@@ -64,9 +124,62 @@ function decodeUriComponentSafe(value) {
         return value;
     }
 }
-function attachLocalTransport(device, client, binding) {
-    const originalUpdateData = device.updateData.bind(device);
-    const originalSetData = device.setData.bind(device);
+async function updateDeviceFromLan(device) {
+    const state = getTransport(device);
+    const meta = getDeviceLocalMeta(device);
+    if (!state || !meta?.ip) {
+        throw new Error(`Device ${device.getId()} has no LAN transport`);
+    }
+    const ip = meta.ip;
+    try {
+        const control = await state.client.getControlInfo(ip);
+        let sensor = {};
+        try {
+            sensor = await state.client.getSensorInfo(ip);
+        }
+        catch {
+        }
+        const climate = (0, LanMapper_1.mapLanToClimateState)(control, sensor);
+        (0, LanMapper_1.applyClimateStateToManagementPoints)(device.managementPoints, climate);
+        meta.lastControl = control;
+        meta.controlPath = 'local';
+        recordProbe(state, true);
+        device.emit?.('updated');
+    }
+    catch (err) {
+        recordProbe(state, false);
+        meta.controlPath = meta.localOnly ? 'local' : 'degraded_cloud';
+        throw err;
+    }
+}
+async function refreshDevicePreferLan(device, reason = CLOUD_FALLBACK_REASON) {
+    const state = getTransport(device);
+    if (!state) {
+        return device.updateData();
+    }
+    const meta = getDeviceLocalMeta(device);
+    if (meta?.localOnly) {
+        await updateDeviceFromLan(device);
+        return true;
+    }
+    if (shouldTryLan(device)) {
+        try {
+            await updateDeviceFromLan(device);
+            return true;
+        }
+        catch (err) {
+            logger.warn(`[localTransport.ts] => LAN update failed for ${device.getId()} @ ${meta?.ip}: ${errorMessage(err)}`);
+        }
+    }
+    if (!(await (0, requestBudget_1.canRefresh)(reason))) {
+        throw new Error(`LAN unavailable for ${device.getId()} and cloud refresh blocked by API budget (${reason})`);
+    }
+    if (meta) {
+        meta.controlPath = meta.ip ? 'degraded_cloud' : 'cloud';
+    }
+    return state.cloudUpdateData();
+}
+function attachLocalTransport(device, client, binding, probeIntervalMs = DEFAULT_PROBE_INTERVAL_MS) {
     const localOnly = binding.accessMode === 'local' || device.getId().startsWith('local-');
     const meta = getDeviceLocalMeta(device) ?? {
         accessMode: binding.accessMode,
@@ -78,50 +191,23 @@ function attachLocalTransport(device, client, binding) {
     meta.accessMode = binding.accessMode;
     meta.localOnly = localOnly;
     setDeviceLocalMeta(device, meta);
-    device.updateData = async () => {
-        const ip = meta.ip;
-        if (!ip) {
-            if (localOnly) {
-                throw new Error(`Local-only device ${device.getId()} has no IP`);
-            }
-            meta.controlPath = 'cloud';
-            setDeviceLocalMeta(device, meta);
-            return originalUpdateData();
-        }
-        try {
-            const control = await client.getControlInfo(ip);
-            let sensor = {};
-            try {
-                sensor = await client.getSensorInfo(ip);
-            }
-            catch {
-            }
-            const climate = (0, LanMapper_1.mapLanToClimateState)(control, sensor);
-            (0, LanMapper_1.applyClimateStateToManagementPoints)(device.managementPoints, climate);
-            meta.lastControl = control;
-            meta.controlPath = 'local';
-            setDeviceLocalMeta(device, meta);
-            device.emit?.('updated');
-            return true;
-        }
-        catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            logger.warn(`[localTransport.ts] => LAN update failed for ${device.getId()} @ ${ip}: ${message}`);
-            if (localOnly) {
-                meta.controlPath = 'local';
-                setDeviceLocalMeta(device, meta);
-                throw err;
-            }
-            meta.controlPath = 'degraded_cloud';
-            setDeviceLocalMeta(device, meta);
-            return originalUpdateData();
-        }
+    const existing = getTransport(device);
+    if (existing) {
+        existing.client = client;
+        existing.binding = binding;
+        existing.probeIntervalMs = probeIntervalMs;
+        return;
+    }
+    const state = {
+        client,
+        binding,
+        probeIntervalMs,
+        cloudUpdateData: device.updateData.bind(device),
+        cloudSetData: device.setData.bind(device),
     };
+    device[TRANSPORT_KEY] = state;
+    device.updateData = () => refreshDevicePreferLan(device, CLOUD_FALLBACK_REASON);
     device.setData = async (managementPoint, dataPoint, dataPointPath, value, options = { ignoreWritableCheck: false, updateLocalData: false }) => {
-        const ip = meta.ip;
-        if (!ip) {
-            return originalSetData(managementPoint, dataPoint, dataPointPath, value, options);
-        }
         let path = dataPointPath;
         let val = value;
         let opts = options;
@@ -132,52 +218,66 @@ function attachLocalTransport(device, client, binding) {
             val = path;
             path = undefined;
         }
+        const current = getDeviceLocalMeta(device);
+        const ip = current?.ip;
+        const isLocalOnly = current?.localOnly === true;
+        const cloudSet = () => state.cloudSetData(managementPoint, dataPoint, path, val, opts);
+        if (!ip || !shouldTryLan(device)) {
+            if (isLocalOnly) {
+                throw new Error(`Local-only device ${device.getId()} has no reachable IP`);
+            }
+            return cloudSet();
+        }
+        let outcome;
         try {
-            let current = meta.lastControl;
-            if (!current) {
-                current = await client.getControlInfo(ip);
-                meta.lastControl = current;
-            }
-            const next = (0, LanMapper_1.applyCloudWriteToLanControl)(current, {
-                managementPoint,
-                dataPoint,
-                dataPointPath: path,
-                value: val,
+            outcome = await (0, writeQueue_1.enqueueWriteForDevice)(device.getId(), async () => {
+                const control = await state.client.getControlInfo(ip);
+                const next = (0, LanMapper_1.applyCloudWriteToLanControl)(control, {
+                    managementPoint,
+                    dataPoint,
+                    dataPointPath: path,
+                    value: val,
+                });
+                if (!next) {
+                    current.lastControl = control;
+                    return 'unmappable';
+                }
+                await state.client.setControlInfo(ip, next);
+                current.lastControl = { ...control, ...next };
+                current.controlPath = 'local';
+                recordProbe(state, true);
+                return 'written';
             });
-            if (!next) {
-                if (localOnly) {
-                    throw new Error(`Datapoint ${managementPoint}/${dataPoint} is not supported over LAN for ${device.getId()}`);
-                }
-                meta.controlPath = 'degraded_cloud';
-                setDeviceLocalMeta(device, meta);
-                return originalSetData(managementPoint, dataPoint, path, val, opts);
-            }
-            await client.setControlInfo(ip, next);
-            meta.lastControl = next;
-            meta.controlPath = 'local';
-            setDeviceLocalMeta(device, meta);
-            try {
-                const def = path
-                    ? device.managementPoints[managementPoint][dataPoint][path]
-                    : device.managementPoints[managementPoint][dataPoint];
-                if (def && typeof def === 'object' && 'value' in def) {
-                    def.value = val;
-                }
-            }
-            catch {
-            }
-            return true;
         }
         catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            logger.warn(`[localTransport.ts] => LAN setData failed for ${device.getId()} @ ${ip}: ${message}`);
-            if (localOnly) {
+            logger.warn(`[localTransport.ts] => LAN setData failed for ${device.getId()} @ ${ip}: ${errorMessage(err)}`);
+            if (isUnreachableError(err)) {
+                recordProbe(state, false);
+            }
+            if (isLocalOnly) {
                 throw err;
             }
-            meta.controlPath = 'degraded_cloud';
-            setDeviceLocalMeta(device, meta);
-            return originalSetData(managementPoint, dataPoint, path, val, opts);
+            current.controlPath = 'degraded_cloud';
+            return cloudSet();
         }
+        if (outcome === 'unmappable') {
+            if (isLocalOnly) {
+                throw new Error(`Datapoint ${managementPoint}/${dataPoint} is not supported over LAN for ${device.getId()}`);
+            }
+            current.controlPath = 'degraded_cloud';
+            return cloudSet();
+        }
+        try {
+            const def = path
+                ? device.managementPoints[managementPoint][dataPoint][path]
+                : device.managementPoints[managementPoint][dataPoint];
+            if (def && typeof def === 'object' && 'value' in def) {
+                def.value = val;
+            }
+        }
+        catch {
+        }
+        return true;
     };
 }
 async function attachLocalToCloudDevices(devices, registry) {
@@ -185,6 +285,9 @@ async function attachLocalToCloudDevices(devices, registry) {
         return;
     }
     for (const device of devices) {
+        if (isLocalOnlyDevice(device)) {
+            continue;
+        }
         const id = device.getId();
         const model = device.getData('gateway', 'modelInfo', undefined)?.value ??
             device.getData('0', 'modelInfo', undefined)?.value;
@@ -215,25 +318,24 @@ async function attachLocalToCloudDevices(devices, registry) {
         if (hasOverride) {
             binding.fromOverride = true;
         }
-        attachLocalTransport(device, registry.client, binding);
+        const alreadyAttached = hasLocalTransport(device);
+        attachLocalTransport(device, registry.client, binding, registry.probeIntervalMs);
+        const meta = getDeviceLocalMeta(device);
+        meta.accessMode = 'hybrid';
+        if (alreadyAttached) {
+            continue;
+        }
         try {
             await registry.client.getBasicInfo(ip);
-            await device.updateData();
+            await updateDeviceFromLan(device);
             registry.markProbe(id, true);
-            const meta = getDeviceLocalMeta(device);
-            meta.accessMode = 'hybrid';
             meta.controlPath = 'local';
-            setDeviceLocalMeta(device, meta);
             logger.info(`[localTransport.ts] => Hybrid LAN OK for ${id} @ ${ip}`);
         }
         catch (err) {
             registry.markProbe(id, false);
-            const meta = getDeviceLocalMeta(device);
-            meta.accessMode = 'hybrid';
             meta.controlPath = 'degraded_cloud';
-            setDeviceLocalMeta(device, meta);
-            const message = err instanceof Error ? err.message : String(err);
-            logger.warn(`[localTransport.ts] => Hybrid LAN probe failed for ${id} @ ${ip}: ${message} — using cloud`);
+            logger.warn(`[localTransport.ts] => Hybrid LAN probe failed for ${id} @ ${ip}: ${errorMessage(err)} — using cloud`);
         }
     }
 }
@@ -247,24 +349,17 @@ async function loadLocalOnlyDevices(registry) {
         },
     };
     const result = [];
-    for (const ip of registry.getPendingLocalIps()) {
+    for (const ip of registry.getDuePendingLocalIps()) {
         try {
-            const device = await createLocalOnlyDevice(ip, registry.client, stub);
-            registry.registerLocalOnly({
-                ip,
-                deviceId: device.getId(),
-                accessMode: 'local',
-                controlPath: 'local',
-                lastProbeOk: true,
-                lastProbeAt: Date.now(),
-            });
+            const { device, binding } = await createLocalOnlyDevice(ip, registry.client, stub);
+            registry.registerLocalOnly(binding);
+            registry.addLocalOnlyDevice(device);
             result.push(device);
             logger.info(`[localTransport.ts] => Local-only device ${device.getId()} @ ${ip}`);
         }
         catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            logger.error(`[localTransport.ts] => Failed to add local device @ ${ip}: ${message}`);
-            registry.clearPendingLocalIp(ip);
+            registry.markPendingAttemptFailed(ip);
+            logger.error(`[localTransport.ts] => Failed to add local device @ ${ip}: ${errorMessage(err)} — retrying in ${Math.round(registry.probeIntervalMs / 60000)} min`);
         }
     }
     return result;

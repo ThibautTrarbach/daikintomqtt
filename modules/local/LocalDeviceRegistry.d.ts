@@ -1,3 +1,4 @@
+import type { DaikinCloudDevice } from '../../daikin-cloud';
 import type { ConfigDaikinLocal, DeviceAccessMode, DeviceControlPath } from '../../types';
 import { LocalHttpClient } from './LocalHttpClient';
 export interface LocalBinding {
@@ -18,10 +19,16 @@ export declare class LocalDeviceRegistry {
     private hybrid;
     private localOnly;
     private pendingLocalIps;
+    private pendingAttemptAt;
+    private localOnlyDevices;
     constructor(localConfig: ConfigDaikinLocal | undefined);
     hasOverride(deviceId: string): boolean;
     getPendingLocalIps(): string[];
+    getDuePendingLocalIps(now?: number): string[];
+    markPendingAttemptFailed(ip: string, now?: number): void;
     clearPendingLocalIp(ip: string): void;
+    addLocalOnlyDevice(device: DaikinCloudDevice): void;
+    getLocalOnlyDeviceObjects(): DaikinCloudDevice[];
     registerLocalOnly(binding: LocalBinding): void;
     getLocalOnlyDevices(): LocalBinding[];
     getHybridBinding(deviceId: string): LocalBinding | undefined;

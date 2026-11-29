@@ -373,9 +373,9 @@ function validateDaikinConfig(daikin) {
                 isValid = true;
             }
         }
-        catch (e) {
+        catch {
             const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
-            const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?$/;
+            const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
             const ipv6Regex = /^([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}$|^::1$|^localhost$/;
             if (ipv4Regex.test(trimmedUrl) || hostnameRegex.test(trimmedUrl) || ipv6Regex.test(trimmedUrl)) {
                 isValid = true;
@@ -569,7 +569,7 @@ function validateMQTTConfig(mqtt) {
         });
     }
     else {
-        const hostRegex = /^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^(\d{1,3}\.){3}\d{1,3}$|^localhost$|^\[([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}\]$/;
+        const hostRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$|^(\d{1,3}\.){3}\d{1,3}$|^localhost$|^\[([0-9a-fA-F]{0,4}:){7}[0-9a-fA-F]{0,4}\]$/;
         if (!hostRegex.test(mqtt.host)) {
             errors.push({
                 field: 'mqtt.host',

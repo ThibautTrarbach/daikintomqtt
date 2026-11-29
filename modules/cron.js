@@ -23,7 +23,6 @@ let pausedNextPollingAt = 0;
 let pollingTimer = null;
 let localPollingTimer = null;
 let pollingPaused = false;
-let pollingPausedAt = 0;
 const scheduledCronTasks = [];
 function getLocalPollIntervalMs() {
     const seconds = config.daikin?.local?.pollIntervalSeconds ?? 60;
@@ -97,7 +96,6 @@ function pausePolling() {
         return;
     }
     pollingPaused = true;
-    pollingPausedAt = Date.now();
     if (nextPollingAt > 0) {
         pausedNextPollingAt = nextPollingAt;
     }
@@ -113,7 +111,6 @@ function resumePolling() {
         return;
     }
     pollingPaused = false;
-    pollingPausedAt = 0;
     pausedNextPollingAt = 0;
     logger.debug('[cron.ts] => Polling resumed after post-action debounce');
     void scheduleNextPolling();

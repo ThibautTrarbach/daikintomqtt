@@ -12,7 +12,7 @@ const shutdown_1 = require("./shutdown");
 async function getOptions() {
     const clientId = `mqtt_${Math.random().toString(16).slice(3)}`;
     const baseTopic = config.mqtt.topic;
-    let option = {
+    const option = {
         clientId,
         clean: true,
         connectTimeout: config.mqtt.connectTimeout,
@@ -33,7 +33,7 @@ async function loadMQTTClient() {
         if (!config.mqtt) {
             throw new Error("MQTT configuration not found");
         }
-        let options = await getOptions();
+        const options = await getOptions();
         const mqttHost = `mqtt://${config.mqtt.host}:${config.mqtt.port}`;
         logger.info(`[mqtt.ts] => Connecting to MQTT broker: ${config.mqtt.host}:${config.mqtt.port}`);
         logger.debug(`[mqtt.ts] => Connection options: clientId=${options.clientId}, clean=${options.clean}, timeout=${options.connectTimeout}ms`);

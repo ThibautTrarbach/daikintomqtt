@@ -6,17 +6,17 @@ function generateCMD(data, modules, device) {
     let cmd = [];
     Object.entries(data).forEach(entry => {
         try {
-            let [key, value] = entry;
+            const [key, value] = entry;
             if (modules[key] !== undefined && modules[key] !== null) {
                 if (value.type == gateway_1.typeEnum.numeric && value.minMaxValue !== undefined && device !== null) {
-                    let minmax = getMinMaxValue(value, device);
+                    const minmax = getMinMaxValue(value, device);
                     value.minValue = minmax.min;
                     value.maxValue = minmax.max;
                 }
-                let info = generateCMDInfo(key, value);
+                const info = generateCMDInfo(key, value);
                 cmd.push(info);
                 if (value.settable) {
-                    let actions = generateCMDAction(key, value);
+                    const actions = generateCMDAction(key, value);
                     if (actions != undefined)
                         cmd = cmd.concat(actions);
                 }
@@ -42,8 +42,8 @@ function getMinMaxValue(value, device) {
             return { min, max };
         }
         for (let i = 0; i < multipleValues.length; i++) {
-            let dataPointPath = value.minMaxValue.dataPointPath.replace("#value#", multipleValues[i]);
-            let data = device.getData(value.minMaxValue.managementPoint, value.minMaxValue.dataPoint, dataPointPath);
+            const dataPointPath = value.minMaxValue.dataPointPath.replace("#value#", multipleValues[i]);
+            const data = device.getData(value.minMaxValue.managementPoint, value.minMaxValue.dataPoint, dataPointPath);
             if (!data) {
                 continue;
             }
@@ -54,7 +54,7 @@ function getMinMaxValue(value, device) {
         }
     }
     else {
-        let data = device.getData(value.minMaxValue.managementPoint, value.minMaxValue.dataPoint, value.minMaxValue.dataPointPath);
+        const data = device.getData(value.minMaxValue.managementPoint, value.minMaxValue.dataPoint, value.minMaxValue.dataPointPath);
         if (data !== null && data !== undefined) {
             min = data.minValue;
             max = data.maxValue;
@@ -63,11 +63,11 @@ function getMinMaxValue(value, device) {
     return { min, max };
 }
 function generateCMDInfo(id, value) {
-    let name = value.name;
-    let generic_type = ((value.generic_type != undefined) ? value.generic_type : null);
-    let minValue = ((value.minValue != undefined) ? value.minValue : null);
-    let maxValue = ((value.maxValue != undefined) ? value.maxValue : null);
-    let unite = ((value.unite != undefined) ? value.unite : null);
+    const name = value.name;
+    const generic_type = ((value.generic_type != undefined) ? value.generic_type : null);
+    const minValue = ((value.minValue != undefined) ? value.minValue : null);
+    const maxValue = ((value.maxValue != undefined) ? value.maxValue : null);
+    const unite = ((value.unite != undefined) ? value.unite : null);
     let type = "";
     switch (value.type) {
         case 0:
@@ -102,8 +102,8 @@ function generateCMDAction(id, value) {
     }
 }
 function generateActionBinary(id, value) {
-    let name = value.name;
-    let cmd_on = {
+    const name = value.name;
+    const cmd_on = {
         name: name + " ON",
         logicalID: id + "_ON",
         generic_type: "ENERGY_ON",
@@ -118,7 +118,7 @@ function generateActionBinary(id, value) {
         maxValue: null,
         template: "core::prise"
     };
-    let cmd_off = {
+    const cmd_off = {
         name: name + " OFF",
         logicalID: id + "_OFF",
         generic_type: "ENERGY_OFF",
@@ -136,10 +136,10 @@ function generateActionBinary(id, value) {
     return [cmd_on, cmd_off];
 }
 function generateActionNumeric(id, value) {
-    let name = value.name;
-    let minValue = ((value.minValue != undefined) ? value.minValue : null);
-    let maxValue = ((value.maxValue != undefined) ? value.maxValue : null);
-    let cmd_slider = {
+    const name = value.name;
+    const minValue = ((value.minValue != undefined) ? value.minValue : null);
+    const maxValue = ((value.maxValue != undefined) ? value.maxValue : null);
+    const cmd_slider = {
         name: name + " Slider",
         logicalID: id + "_Slider",
         type: "action",
@@ -156,12 +156,12 @@ function generateActionNumeric(id, value) {
     return [cmd_slider];
 }
 function generateActionSelect(id, value) {
-    let name = value.name;
-    let values = ((value.values != undefined) ? value.values : null);
+    const name = value.name;
+    const values = ((value.values != undefined) ? value.values : null);
     let listValue = "";
     if (values !== null) {
         Object.entries(values).forEach(entry => {
-            const [key, value] = entry;
+            const [, value] = entry;
             if (listValue != "")
                 listValue = listValue + ";";
             listValue = listValue + value + "|" + value;
@@ -170,7 +170,7 @@ function generateActionSelect(id, value) {
     else {
         listValue = null;
     }
-    let cmd_slider = {
+    const cmd_slider = {
         name: name + " Select",
         logicalID: id + "_Select",
         type: "action",

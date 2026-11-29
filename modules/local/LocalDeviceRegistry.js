@@ -12,6 +12,8 @@ class LocalDeviceRegistry {
     hybrid = new Map();
     localOnly = new Map();
     pendingLocalIps = [];
+    pendingAttemptAt = new Map();
+    localOnlyDevices = new Map();
     constructor(localConfig) {
         this.enabled = localConfig?.enabled === true;
         this.client = new LocalHttpClient_1.LocalHttpClient({
@@ -49,8 +51,24 @@ class LocalDeviceRegistry {
     getPendingLocalIps() {
         return [...this.pendingLocalIps];
     }
+    getDuePendingLocalIps(now = Date.now()) {
+        return this.pendingLocalIps.filter((ip) => {
+            const last = this.pendingAttemptAt.get(ip);
+            return last === undefined || now - last >= this.probeIntervalMs;
+        });
+    }
+    markPendingAttemptFailed(ip, now = Date.now()) {
+        this.pendingAttemptAt.set(ip, now);
+    }
     clearPendingLocalIp(ip) {
         this.pendingLocalIps = this.pendingLocalIps.filter((x) => x !== ip);
+        this.pendingAttemptAt.delete(ip);
+    }
+    addLocalOnlyDevice(device) {
+        this.localOnlyDevices.set(device.getId(), device);
+    }
+    getLocalOnlyDeviceObjects() {
+        return Array.from(this.localOnlyDevices.values());
     }
     registerLocalOnly(binding) {
         if (!binding.deviceId) {
@@ -122,7 +140,7 @@ class LocalDeviceRegistry {
         binding.lastProbeOk = ok;
         binding.lastProbeAt = Date.now();
         if (binding.accessMode === 'local') {
-            binding.controlPath = ok ? 'local' : 'local';
+            binding.controlPath = 'local';
             return;
         }
         binding.controlPath = ok ? 'local' : 'degraded_cloud';

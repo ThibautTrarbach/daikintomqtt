@@ -56,23 +56,8 @@ const promises_1 = require("timers/promises");
         global.logger.debug("[main.ts] => Cache initialized");
         global.logger.debug(`[main.ts] => Data directory: ${global.datadir}`);
         (0, paths_1.cleanupLegacyNewConfigDir)();
-        global.logger.info("[main.ts] => Starting DaikinToMQTT");
-        global.logger.info("[main.ts] => Loading configuration");
-        await (0, modules_1.loadGlobalConfig)();
-        global.logger.info("[main.ts] => Connecting to MQTT broker");
-        await (0, modules_1.loadMQTTClient)();
-        global.logger.info("[main.ts] => Cleaning stale retained MQTT topics");
-        await (0, modules_1.cleanStaleMqttTopics)();
-        global.logger.info("[main.ts] => Connecting to Daikin API");
-        await (0, modules_1.loadDaikinAPI)();
-        global.logger.info("[main.ts] => Starting Daikin API");
-        await (0, modules_1.startDaikinAPI)();
-        global.logger.info("[main.ts] => Loading polling system");
-        await (0, cron_1.loadCron)();
-        global.logger.info("[main.ts] => DaikinToMQTT started successfully!");
-        const shutdown = async (signal) => {
-            global.logger.info(`[main.ts] => ${signal} received, shutting down gracefully...`);
-            (0, shutdown_1.beginShutdown)();
+        (0, shutdown_1.setShutdownHandler)(async (code, reason) => {
+            global.logger.info(`[main.ts] => Shutting down (${reason}, exit code ${code})...`);
             (0, actionRefresh_1.clearPostActionTimer)();
             (0, modules_1.clearPendingCommands)();
             (0, modules_1.clearGatewayCache)();
@@ -90,10 +75,23 @@ const promises_1 = require("timers/promises");
             catch (e) {
                 global.logger.debug(`[main.ts] => MQTT shutdown: ${e instanceof Error ? e.message : String(e)}`);
             }
-            process.exit(0);
-        };
-        process.on('SIGINT', () => { void shutdown('SIGINT'); });
-        process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+        });
+        process.on('SIGINT', () => { void (0, shutdown_1.requestShutdown)(0, 'SIGINT'); });
+        process.on('SIGTERM', () => { void (0, shutdown_1.requestShutdown)(0, 'SIGTERM'); });
+        global.logger.info("[main.ts] => Starting DaikinToMQTT");
+        global.logger.info("[main.ts] => Loading configuration");
+        await (0, modules_1.loadGlobalConfig)();
+        global.logger.info("[main.ts] => Connecting to MQTT broker");
+        await (0, modules_1.loadMQTTClient)();
+        global.logger.info("[main.ts] => Cleaning stale retained MQTT topics");
+        await (0, modules_1.cleanStaleMqttTopics)();
+        global.logger.info("[main.ts] => Connecting to Daikin API");
+        await (0, modules_1.loadDaikinAPI)();
+        global.logger.info("[main.ts] => Starting Daikin API");
+        await (0, modules_1.startDaikinAPI)();
+        global.logger.info("[main.ts] => Loading polling system");
+        await (0, cron_1.loadCron)();
+        global.logger.info("[main.ts] => DaikinToMQTT started successfully!");
         process.on('unhandledRejection', (reason) => {
             const message = reason instanceof Error ? reason.message : String(reason);
             if ((0, shutdown_1.isShuttingDown)() && message.includes('client disconnecting')) {
@@ -140,13 +138,12 @@ const promises_1 = require("timers/promises");
             else {
                 log.warn(`[main.ts] => Token file does not exist: ${tokenPath}`);
             }
-            process.exit(1);
         }
         catch (e) {
             log.error(`[main.ts] => Error deleting token: ${e instanceof Error ? e.message : String(e)}`);
             log.error(`[main.ts] => Please manually delete the file: ${(0, tokenPaths_1.getTokenFilePath)()}`);
-            process.exit(1);
         }
+        await (0, shutdown_1.requestShutdown)(1, 'invalid_grant at startup');
     }
     else if ((error instanceof Error && error.message.includes("Authorization time out")) ||
         (error instanceof Error && error.message.includes("authorization timeout")) ||
@@ -163,7 +160,7 @@ const promises_1 = require("timers/promises");
         }
         log.error('[main.ts] => Please restart DaikinToMQTT and try again.');
         await (0, promises_1.setTimeout)(5000);
-        process.exit(1);
+        await (0, shutdown_1.requestShutdown)(1, 'authorization timeout at startup');
     }
     else {
         log.error(`[main.ts] => Unhandled error: ${error instanceof Error ? error.message : String(error)}`);
@@ -174,7 +171,7 @@ const promises_1 = require("timers/promises");
                 }
             });
         }
-        process.exit(1);
+        await (0, shutdown_1.requestShutdown)(1, 'startup error');
     }
 });
 //# sourceMappingURL=main.js.map
