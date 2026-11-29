@@ -29,7 +29,7 @@ const count = (topic: string, data?: string) =>
 
 (async () => {
 	const p = loadMQTTClient();
-	await delay(5); // listeners are attached after an async getOptions()
+	while (fake.listenerCount('connect') < 2) await delay(1); // 'on' + 'once' listeners are attached after an async getOptions()
 	fake.emit('connect');
 	await p;
 	await delay(20);

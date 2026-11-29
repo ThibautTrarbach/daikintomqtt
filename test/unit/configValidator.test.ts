@@ -137,6 +137,10 @@ const cases: Array<[string, (c: any) => any, ValidationError[]]> = [
 	['daikin.local.devices empty in local mode', (c) => { c.daikin.authMode = 'local'; return c; }, [
 		{ field: 'daikin.local.devices', message: 'At least one local device IP is required when authMode is local', value: [] },
 	]],
+	['localModeOrder', (c) => { c.daikin.authMode = 'local'; c.daikin.httpTransport = 'wget'; c.daikin.local.devices = []; return c; }, [
+		{ field: 'daikin.httpTransport', message: 'httpTransport must be node or curl', value: 'wget' },
+		{ field: 'daikin.local.devices', message: 'At least one local device IP is required when authMode is local', value: [] },
+	]],
 	['local mode skips cloud checks', (c) => { c.daikin.authMode = 'local'; c.daikin.local.devices = [{ ip: '192.168.1.50' }]; delete c.daikin.clientID; c.daikin.clientPort = 0; return c; }, []],
 	['daikin.email missing (mobile_app)', (c) => { c.daikin.authMode = 'mobile_app'; c.daikin.password = 'pw'; return c; }, [
 		{ field: 'daikin.email', message: 'Daikin email is required for mobile_app auth mode', value: null },

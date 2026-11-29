@@ -19,10 +19,8 @@ interface RateLimitSnapshot {
 
 const MINUTE_WINDOW_MS = 60_000;
 
-/** Local midnight of the day containing nowMs (DST-safe). */
-function startOfLocalDay(nowMs: number): number {
-	return new Date(nowMs).setHours(0, 0, 0, 0);
-}
+// Daikin's day window may be calendar or rolling: re-reading the header at most once an hour covers both.
+const DAY_STATUS_STALE_MS = 60 * 60_000;
 
 interface RetryConfig {
 	maxRetries?: number;
@@ -35,6 +33,8 @@ interface RetryConfig {
 
 class RateLimiter {
 	private rateLimitInfo: RateLimitInfo | null = null;
+	/** Raw merge of every value ever received, for display only (never used for decisions). */
+	private lastKnown: RateLimitSnapshot = {};
 	private defaultConfig: Required<RetryConfig> = {
 		maxRetries: 5,
 		baseDelay: 1000, // 1 second
@@ -49,7 +49,14 @@ class RateLimiter {
 	 * Updates rate limiting information (merges partial HTTP header updates).
 	 */
 	updateRateLimit(rateLimitStatus: any): void {
-		const previous = this.rateLimitInfo;
+		// Merge from non-stale values so a partial update never refreshes an expired counter
+		const previous = this.getCurrentStatus();
+		this.lastKnown = {
+			limitMinute: rateLimitStatus.limitMinute ?? this.lastKnown.limitMinute,
+			remainingMinute: rateLimitStatus.remainingMinute ?? this.lastKnown.remainingMinute,
+			limitDay: rateLimitStatus.limitDay ?? this.lastKnown.limitDay,
+			remainingDay: rateLimitStatus.remainingDay ?? this.lastKnown.remainingDay,
+		};
 		this.rateLimitInfo = {
 			limitMinute: rateLimitStatus.limitMinute !== undefined
 				? rateLimitStatus.limitMinute
@@ -78,7 +85,7 @@ class RateLimiter {
 
 	/**
 	 * Current quota values; remaining counters expire with their window
-	 * (minute: 60 s, day: local midnight), limits are always returned.
+	 * (minute: 60 s, day: 1 h), limits are always returned.
 	 */
 	getCurrentStatus(nowMs: number = Date.now()): RateLimitSnapshot {
 		const info = this.rateLimitInfo;
@@ -89,8 +96,13 @@ class RateLimiter {
 			limitMinute: info.limitMinute,
 			remainingMinute: nowMs - info.lastUpdate >= MINUTE_WINDOW_MS ? undefined : info.remainingMinute,
 			limitDay: info.limitDay,
-			remainingDay: info.lastUpdate < startOfLocalDay(nowMs) ? undefined : info.remainingDay,
+			remainingDay: nowMs - info.lastUpdate >= DAY_STATUS_STALE_MS ? undefined : info.remainingDay,
 		};
+	}
+
+	/** Last values received, even if their window has expired (display only). */
+	getLastKnownStatus(): RateLimitSnapshot {
+		return { ...this.lastKnown };
 	}
 
 	private isMinuteLimitBlocking(): boolean {
@@ -139,21 +151,8 @@ class RateLimiter {
 			return 0;
 		}
 
-		let waitTime = 0;
-
-		if (this.isMinuteLimitBlocking()) {
-			waitTime = Math.max(waitTime, 60000); // 1 minute minimum
-		}
-
-		if (this.isDayLimitBlocking()) {
-			const nowMs = Date.now();
-			const tomorrow = new Date(startOfLocalDay(nowMs));
-			tomorrow.setDate(tomorrow.getDate() + 1);
-			const msUntilMidnight = tomorrow.getTime() - nowMs;
-			waitTime = Math.max(waitTime, msUntilMidnight);
-		}
-
-		return waitTime;
+		// Day limit never waits (callers fail fast); only the minute window does
+		return this.isMinuteLimitBlocking() ? MINUTE_WINDOW_MS : 0;
 	}
 
 	/**
@@ -233,9 +232,14 @@ class RateLimiter {
 		let attempt = 0;
 
 		while (attempt <= finalConfig.maxRetries) {
+			// Outside the try: the catch below would treat this "rate limit" error as retryable
+			const blocked = !this.canMakeRequest();
+			if (blocked && this.isDayLimitBlocking()) {
+				throw new Error(`Daily rate limit reached for ${operationId}`);
+			}
 			try {
 				// Check if we can make the request
-				if (!this.canMakeRequest()) {
+				if (blocked) {
 					const waitTime = this.getWaitTime();
 					if (waitTime > 0) {
 						logger.info(`[rateLimiter.ts] => Rate limit reached for ${operationId}, waiting ${Math.round(waitTime / 1000)}s`);
@@ -367,6 +371,7 @@ class RateLimiter {
 	 */
 	reset(): void {
 		this.rateLimitInfo = null;
+		this.lastKnown = {};
 		logger.debug(`[rateLimiter.ts] => Rate limiter reset`);
 	}
 }
@@ -379,7 +384,6 @@ export {
 	RateLimiter,
 	RateLimitInfo,
 	RateLimitSnapshot,
-	startOfLocalDay,
 	RetryConfig
 };
 

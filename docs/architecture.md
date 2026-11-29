@@ -43,7 +43,7 @@ Local LAN details: [workflows/local-control.md](workflows/local-control.md).
 
 ## Startup sequence (`src/main.ts`)
 
-1. `global.cache` = `createCache()`
+1. `global.cache` = `createMemoryCache()` (`src/modules/memoryCache.ts`)
 2. `global.datadir` = `STORE_DIR` or `./config`
 3. `global.logger` = `loadLogger()`
 4. `loadGlobalConfig()` — reads `{datadir}/settings.yml`, runs `validateConfig()`
@@ -165,7 +165,7 @@ Full topic/payload contract: [workflows/mqtt-contract.md](workflows/mqtt-contrac
 | `wsUpdateMapper.ts` | Merge WebSocket pushes into device cache |
 | `decorator.ts` | Reflect decorators (legacy, used by SystemBridge) |
 | `instanceId.ts` | Fixed system bridge UUID |
-| `constants.ts` | `APP_VERSION`, cache TTLs |
+| `constants.ts` | `APP_VERSION`, `WS_CONFIRMATION_TTL_MS` (only `ws/confirmed/*` cache entries expire; `devices` / `device_*` have no TTL) |
 | `paths.ts` | Data path helpers, legacy `newConfig/` cleanup |
 | `tokenPaths.ts` | Token file path by auth mode |
 | `errorHandler.ts` | Typed errors, HTTP error categorization |

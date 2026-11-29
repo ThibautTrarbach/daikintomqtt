@@ -36,8 +36,7 @@ function failAuthStartup(message: string): never {
 	throw new AuthenticationError(message);
 }
 
-async function handleAuthorizationTimeoutShutdown(context: string): Promise<never> {
-	beginShutdown();
+async function handleAuthorizationTimeoutShutdown(context: string, delayMs = 5000): Promise<never> {
 	logger.error(`[authFailure.ts] => Authorization timeout detected in ${context}. Shutting down daemon.`);
 
 	try {
@@ -49,9 +48,11 @@ async function handleAuthorizationTimeoutShutdown(context: string): Promise<neve
 		logger.debug(`[authFailure.ts] => Error updating system bridge: ${bridgeError instanceof Error ? bridgeError.message : String(bridgeError)}`);
 	}
 
+	// Shutting down earlier would make the bridge publish above a no-op
+	beginShutdown();
 	logger.error('[authFailure.ts] => Please restart DaikinToMQTT and try again.');
 	// Let the retained system bridge state reach the broker before disconnecting
-	await sleep(5000);
+	await sleep(delayMs);
 	await requestShutdown(1, `authorization timeout (${context})`);
 	throw new AuthenticationError('Authorization timeout');
 }

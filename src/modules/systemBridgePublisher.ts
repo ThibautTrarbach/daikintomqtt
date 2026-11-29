@@ -45,7 +45,7 @@ async function updateSystemBridge(rateLimitStatus?: any, devices?: DaikinCloudDe
 		systemBridge.rateLimitDay = rateLimitStatus.limitDay;
 		systemBridge.rateRemainingDay = rateLimitStatus.remainingDay;
 	} else {
-		const status = rateLimiter.getCurrentStatus();
+		const status = rateLimiter.getLastKnownStatus();
 		if (status.limitMinute !== undefined) systemBridge.rateLimitMinute = status.limitMinute;
 		if (status.remainingMinute !== undefined) systemBridge.rateRemainingMinute = status.remainingMinute;
 		if (status.limitDay !== undefined) systemBridge.rateLimitDay = status.limitDay;

@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cloud polling: intervals that do not divide 60 min (e.g. 45) now give regular gaps instead of alternating 45/15 min, which cancelled the quota saving
 - Commands are no longer silently ignored when polling was suspended for more than 3 h (device cache now has no expiry)
 - MQTT: after a reconnection `system/bridge/availability` goes back to `online` and the state of all devices is republished; a failed publish is no longer treated as sent
-- API budget resets at local midnight and the minute window expires after 60 s: polling resumes and writes are no longer blocked after an exhausted quota
+- The API budget is no longer frozen: the daily counter is re-read at most once an hour and the minute window expires after 60 s; polling resumes and writes are no longer blocked after an exhausted quota
 - BRP069B4x: map `indoorUnit/name` (`_indoorUnitName`) and cover `indoorUnit/iconId` via audit-only EXTRA (complete static coverage)
 - LAN: the LAN poller no longer falls back to Onecta for unreachable hybrid devices; other cloud fallbacks are gated by the API budget and skipped until the next reprobe (`probeIntervalMinutes`)
 - LAN: transport attached once per device (no stacked wrappers / repeated timeouts and probes on cache hits)
@@ -37,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `cache-manager` dependency removed (internal in-memory cache)
 - Internal: `validateData` and `validateDataPath` merged into a single `validateAndSend` (no behavior change)
-- Configuration validation rewritten with zod (messages unchanged)
+- Configuration validation rewritten with zod (messages unchanged); NaN values and unexpected types that crashed the old validator are now rejected with the field's message
 - **Node.js ≥ 22.13 required** (Node 20 is end-of-life; 22.13 is the minimum supported by the ESLint 10 dev toolchain)
 - Dependencies: removed unused `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` (node-cron 4 ships its own types); `reflect-metadata` moved to `dependencies` (required at runtime by gateways); bumped `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
 - Stop publishing Onecta `iconId` leaves over MQTT / Jeedom commands; cover them via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (removed `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, hydro/UI icon cmds)

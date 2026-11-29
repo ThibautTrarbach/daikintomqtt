@@ -68,6 +68,41 @@ async function main() {
 	assert.equal(calls, 1);
 	assert.ok(performance.now() - t0 < 1000);
 
+	// lastKnownSurvivesExpiry
+	rateLimiter.reset();
+	now = DAY2_00H01;
+	rateLimiter.updateRateLimit({ limitMinute: 20, remainingMinute: 7 });
+	now += 120_000;
+	assert.equal(rateLimiter.getCurrentStatus().remainingMinute, undefined);
+	assert.equal(rateLimiter.getLastKnownStatus().remainingMinute, 7);
+
+	// dayStatusStillFreshAfter30min
+	rateLimiter.reset();
+	now = DAY2_00H01;
+	rateLimiter.updateRateLimit({ limitDay: 200, remainingDay: 0 });
+	now += 30 * 60_000;
+	assert.equal(await canRefresh('cron_polling'), false);
+	now += 30 * 60_000;
+	assert.equal(await canRefresh('cron_polling'), true);
+
+	// dayLimitFailsFast
+	rateLimiter.reset();
+	now = DAY2_00H01;
+	rateLimiter.updateRateLimit({ limitDay: 200, remainingDay: 0 });
+	let opCalls = 0;
+	const t1 = performance.now();
+	await assert.rejects(rateLimiter.executeWithRetry(async () => { opCalls++; return 'x'; }, 'x'), /Daily rate limit reached/);
+	assert.equal(opCalls, 0);
+	assert.ok(performance.now() - t1 < 1000);
+
+	// partialUpdateDoesNotRefreshStaleMinute
+	rateLimiter.reset();
+	now = DAY2_00H01;
+	rateLimiter.updateRateLimit({ limitMinute: 20, remainingMinute: 0 });
+	now += 61_000;
+	rateLimiter.updateRateLimit({ limitDay: 200, remainingDay: 150 });
+	assert.equal(rateLimiter.canMakeRequest(), true);
+
 	console.log('rateLimit.test: OK');
 }
 

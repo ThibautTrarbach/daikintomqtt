@@ -219,6 +219,7 @@ const daikinSchema = z.object({
 	]));
 
 // username/password depend on auth and are reported right after it, so the section is split in two.
+// The two halves must share no key, otherwise zod throws "Unmergable intersection".
 const mqttSchema = z.object({}, {error: 'MQTT section is required'}).loose().pipe(z.intersection(
 	z.object({
 		host: rule(
