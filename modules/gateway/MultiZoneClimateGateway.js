@@ -108,6 +108,7 @@ function buildTankZoneCharacteristics() {
         (0, catalog_1.temperatureControlDhw)(TANK_MP, `${prefix} Domestic Water Temperature`, '_domesticHotWaterTemperatureTank', {
             fixedHeatingPath: true,
         }),
+        ...(0, catalog_1.powerInputPack)(TANK_MP, prefix, 'Tank', ['powerInputHeatingHeatPumpAvg4m', 'powerInputHeatingBackupAvg4m', 'powerInputHeatingBoosterAvg4m']),
     ];
 }
 function buildMultiZoneCharacteristics() {
@@ -126,6 +127,9 @@ function appendMultiZoneDeviceSpecificCharacteristics(device, chars) {
         if (managementPoint in device.managementPoints) {
             chars.push(...(0, catalog_1.hydroAndUiInfoPack)(managementPoint, label));
         }
+    }
+    if ('indoorUnitHydro' in device.managementPoints) {
+        chars.push(...(0, catalog_1.powerInputPack)('indoorUnitHydro', 'Indoor Unit Hydro', 'Hydro', ['powerInputHeatingHeatPumpAvg4m', 'powerInputHeatingBackupAvg4m', 'powerInputCoolingHeatPumpAvg4m']));
     }
     if ('outdoorUnit' in device.managementPoints) {
         chars.push(...(0, catalog_1.auxiliaryUnitPack)('outdoorUnit', 'Outdoor Unit'));

@@ -20,6 +20,7 @@ exports.gatewayDiagnosticsPack = gatewayDiagnosticsPack;
 exports.auxiliaryUnitPack = auxiliaryUnitPack;
 exports.auxiliaryUnitInfoPack = auxiliaryUnitInfoPack;
 exports.hydroAndUiInfoPack = hydroAndUiInfoPack;
+exports.powerInputPack = powerInputPack;
 exports.zoneStatusPack = zoneStatusPack;
 const typeConstants_1 = require("../typeConstants");
 function standardGatewayDeviceInfo(managementPoint, nameDataPoint = 'name') {
@@ -493,6 +494,19 @@ function hydroAndUiInfoPack(managementPoint, labelPrefix) {
         }));
     }
     return chars;
+}
+function powerInputPack(managementPoint, labelPrefix, keySuffix, dataPoints) {
+    return dataPoints.map((dataPoint) => ({
+        propertyKey: `_${dataPoint}${keySuffix}`,
+        daikin: { managementPoint, dataPoint },
+        description: {
+            name: `${labelPrefix} ${dataPoint.replace(/^powerInput/, 'Power ').replace(/Avg4m$/, ' (4 min avg)').replace(/([a-z])([A-Z])/g, '$1 $2')}`,
+            settable: false,
+            type: typeConstants_1.typeEnum.numeric,
+            unite: 'W',
+            minMaxValue: { managementPoint, dataPoint },
+        },
+    }));
 }
 function zoneStatusPack(managementPoint, labelPrefix, keySuffix) {
     return [
