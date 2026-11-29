@@ -64,24 +64,15 @@ async function getCurrentPollingInterval(): Promise<number> {
 }
 
 /**
- * Calculates time until next interval in milliseconds
+ * Milliseconds until the next poll slot, aligned on epoch time so any interval (even one not dividing 60) gives regular gaps
  */
+export function msUntilNextPoll(intervalMinutes: number, nowMs: number = Date.now()): number {
+	const ms = intervalMinutes * 60_000;
+	return ms - (nowMs % ms);
+}
+
 async function getTimeUntilNextInterval(): Promise<number> {
-	const intervalMinutes = await getCurrentPollingInterval();
-	const now = new Date();
-	const currentMinutes = now.getMinutes();
-	const currentSeconds = now.getSeconds();
-	
-	const secondsInCurrentHour = currentMinutes * 60 + currentSeconds;
-	const intervalSeconds = intervalMinutes * 60;
-	const nextInterval = Math.ceil(secondsInCurrentHour / intervalSeconds) * intervalSeconds;
-	let timeUntilNext = (nextInterval - secondsInCurrentHour) * 1000;
-	
-	if (timeUntilNext === 0) {
-		timeUntilNext = intervalSeconds * 1000;
-	}
-	
-	return timeUntilNext;
+	return msUntilNextPoll(await getCurrentPollingInterval());
 }
 
 function getNextPollingAt(): number {
