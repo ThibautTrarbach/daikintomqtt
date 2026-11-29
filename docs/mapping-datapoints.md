@@ -104,9 +104,10 @@ stateBool('gateway', 'ledEnabled', 'LED Enabled', {
 
 | Pack | Management points | Usage |
 |------|-------------------|-------|
-| `gatewayDiagnosticsPack()` | `gateway` | Diagnostics, LED, DST, region, name, iconId (IP/MAC/SSID → `_device` only) |
-| `auxiliaryUnitPack('indoorUnit' \| 'outdoorUnit', label)` | units | Model, EEPROM, states; outdoor also name/iconId |
+| `gatewayDiagnosticsPack()` | `gateway` | Diagnostics, LED, DST, region, name (IP/MAC/SSID/`iconId` → `_device` / EXTRA audit-only) |
+| `auxiliaryUnitPack('indoorUnit' \| 'outdoorUnit', label)` | units | Name, model, EEPROM, states; `iconId` → EXTRA audit-only (no MQTT) |
 | `hydroAndUiInfoPack(mp, label)` | `indoorUnitHydro` / `userInterface` | Altherma A78 hydro/UI identity + diagnostics |
+| `powerInputPack(mp, label, suffix, dataPoints)` | `domesticHotWaterTank` / `indoorUnitHydro` | Read-only `powerInput*Avg4m` (W) |
 | `demandControlPack('climateControl')` | climate | Power demand control |
 | `fanClimatePack('climateControl', opts)` | climate | Fan (mode-dependent) |
 | `consumptionPack(mp, prefix)` | climate / zone | kWh consumption |
@@ -117,8 +118,8 @@ stateBool('gateway', 'ledEnabled', 'LED Enabled', {
 - **Datapoint missing on some models**: no guard needed; `BaseModules.ts` ignores read errors.
 - **Key with `#value#`**: used when the path depends on the current mode (`operationMode`). Audit matches via regex.
 - **`ref` in the API**: `discoverApiDatapoints` skips root-level `ref` datapoints; the real structure may be flat (`demandControl/currentMode`).
-- **Audit-only**: add to `EXTRA_DEVICE_DATAPOINTS` when no MQTT command is desired (e.g. `timeZone`, gateway IP/MAC, indoor unit software version for the Jeedom equipment info panel).
-- **Settable but identity-only**: when the API marks a leaf settable but it is only used as `_device` identity (no MQTT CMD), add the key to `SETTABLE_MISMATCH_EXCEPTIONS` in `apiCoverageAudit.ts` (e.g. `climateControl/name`). Do not use `EXTRA_DEVICE_DATAPOINTS` for this — it still counts as a settable mismatch.
+- **Audit-only**: add to `EXTRA_DEVICE_DATAPOINTS` when no MQTT command is desired (e.g. `timeZone`, gateway IP/MAC, all `iconId` leaves, indoor unit software version for the Jeedom equipment info panel).
+- **Settable but identity-only**: when the API marks a leaf settable but it is only used as `_device` identity (no MQTT CMD), add the key to `SETTABLE_MISMATCH_EXCEPTIONS` in `apiCoverageAudit.ts` (e.g. `climateControl/name`, `*/iconId`). Pair with `EXTRA_DEVICE_DATAPOINTS` when there is no MQTT characteristic at all (same pattern as `gateway/timeZone`).
 - **Intentionally out of scope**: complex structures (`schedule`, `demandControl/modes/scheduled`) — do not partially map without explicit need.
 
 ## Key files

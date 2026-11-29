@@ -19,13 +19,13 @@ import * as assert from 'node:assert/strict';
 	error: () => undefined,
 };
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+ 
 const { DaikinCloudDevice } = require('../../src/daikin-cloud/device') as typeof import('../../src/daikin-cloud/device');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+ 
 const { PROPERTY_METADATA_CMD, PROPERTY_METADATA_DAIKIN } = require('../../src/modules/decorator') as typeof import('../../src/modules/decorator');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+ 
 const { APP_VERSION } = require('../../src/modules/constants') as typeof import('../../src/modules/constants');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+ 
 const {
 	REDACTED,
 	GITHUB_ISSUE_URL,

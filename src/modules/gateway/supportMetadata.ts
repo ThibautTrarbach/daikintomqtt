@@ -65,10 +65,6 @@ function readGatewayField(device: DaikinCloudDevice, managementPoint: string, fi
 	}
 }
 
-export function redactSensitiveValue(): string {
-	return REDACTED;
-}
-
 export function isSupportValueEmpty(value: string): boolean {
 	const trimmed = value.trim();
 	if (trimmed === '' || trimmed === '{}' || trimmed === '[]') {

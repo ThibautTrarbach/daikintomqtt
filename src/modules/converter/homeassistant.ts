@@ -97,7 +97,7 @@ function generateHADiscovery(data: object, modules: object, device: DaikinCloudD
 	// 2. Generate discovery configuration for sensors and switches
 	Object.entries(data).forEach(entry => {
 		try {
-			let [key, value] = entry;
+			const [key, value] = entry;
 			const propertyMetadata = value as ModulesDescriptionMetadata;
 
 			// Ignore properties already handled by the climate component
@@ -190,12 +190,10 @@ function generateClimateDiscovery(
 	metadata: any
 ): HomeAssistantDiscoveryConfig {
 	// Determine available modes
-	let operationModeMeta: ModulesDescriptionMetadata | undefined;
 	let hvacModes = ["off", "heat", "cool", "auto", "fan_only", "dry"];
 
 	for (const [key, value] of Object.entries(metadata)) {
 		if (key === "_operationMode" && value && (value as ModulesDescriptionMetadata).values) {
-			operationModeMeta = value as ModulesDescriptionMetadata;
 			const daikinModes = (value as ModulesDescriptionMetadata).values as string[];
 			hvacModes = ["off", ...daikinModes.map(m => daikinModeToHA[m] || m)];
 			break;

@@ -23,6 +23,10 @@ flowchart TB
     J --> K[OnectaClient / MobileOAuth / WebSocket]
     J --> L[DaikinCloudDevice]
   end
+  subgraph lan [Local LAN optional]
+    L --> LT[localTransport prefer LAN]
+    LT --> LH[LocalHttpClient Online Controller]
+  end
   subgraph gw [Gateway layer]
     H --> M[getModels / instantiateGateway]
     M --> N[Static BRP069* / DynamicGateway]
@@ -31,13 +35,15 @@ flowchart TB
   end
   subgraph cmd [Incoming MQTT]
     Q["{topic}/{deviceId}/set"] --> R[applyGatewayEvents]
-    R --> S[CharacteristicWriter / cloud PATCH]
+    R --> S[CharacteristicWriter / LAN or cloud PATCH]
   end
 ```
 
+Local LAN details: [workflows/local-control.md](workflows/local-control.md).
+
 ## Startup sequence (`src/main.ts`)
 
-1. `global.cache` = `createCache()`
+1. `global.cache` = `createMemoryCache()` (`src/modules/memoryCache.ts`)
 2. `global.datadir` = `STORE_DIR` or `./config`
 3. `global.logger` = `loadLogger()`
 4. `loadGlobalConfig()` — reads `{datadir}/settings.yml`, runs `validateConfig()`
@@ -81,7 +87,7 @@ UnsupportedGateway  — fallback when dynamicFallback is false
 SystemBridge        — daemon status (not a Daikin device)
 ```
 
-### Model resolution (`src/modules/daikin.ts`)
+### Model resolution (`src/modules/gatewayFactory.ts`)
 
 ```
 detectGatewayModel(device)
@@ -143,7 +149,11 @@ Full topic/payload contract: [workflows/mqtt-contract.md](workflows/mqtt-contrac
 | `index.ts` | Barrel exports |
 | `config.ts` | Load and assign `global.config` from YAML |
 | `configValidator.ts` | Imperative config validation, `ConfigValidationError` |
-| `daikin.ts` | Cloud orchestration, gateway factory, MQTT subscribe, publish loop |
+| `daikin.ts` | Cloud/LAN orchestration, device list (`getDevices`), MQTT subscribe + command routing, publish loop |
+| `gatewayFactory.ts` | Model detection, static/Dynamic/Unsupported gateway instantiation, per-device gateway cache (`getModels`) |
+| `systemBridgePublisher.ts` | Build + publish the SystemBridge (rate limits, auth state, module list, budget, WS, next poll) |
+| `authFailure.ts` | Fatal auth errors: `invalid_grant` token cleanup, authorization timeout, graceful shutdown |
+| `shutdown.ts` | Shutdown flag + single exit path `requestShutdown(code, reason)` (graceful handler set by `main.ts`) |
 | `mqtt.ts` | MQTT client lifecycle and publish helpers |
 | `mqttLifecycle.ts` | Reconnect republish handler |
 | `logger.ts` | Winston setup (files + conditional console) |
@@ -155,11 +165,10 @@ Full topic/payload contract: [workflows/mqtt-contract.md](workflows/mqtt-contrac
 | `wsUpdateMapper.ts` | Merge WebSocket pushes into device cache |
 | `decorator.ts` | Reflect decorators (legacy, used by SystemBridge) |
 | `instanceId.ts` | Fixed system bridge UUID |
-| `constants.ts` | `APP_VERSION`, cache TTLs |
+| `constants.ts` | `APP_VERSION`, `WS_CONFIRMATION_TTL_MS` (only `ws/confirmed/*` cache entries expire; `devices` / `device_*` have no TTL) |
 | `paths.ts` | Data path helpers, legacy `newConfig/` cleanup |
 | `tokenPaths.ts` | Token file path by auth mode |
 | `errorHandler.ts` | Typed errors, HTTP error categorization |
-| `shutdown.ts` | Global shutdown flag |
 
 ### `modules/gateway/`
 

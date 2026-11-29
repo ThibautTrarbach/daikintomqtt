@@ -61,7 +61,7 @@ export { BRP069X9x } from './ExtendedMonoZoneClimateGateway';
 
 ### 4. Wire the factory
 
-In `src/modules/daikin.ts`:
+In `src/modules/gatewayFactory.ts`:
 
 1. Import the new class at the top
 2. Add a `case` in `createStaticGatewayInstance()`:

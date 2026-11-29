@@ -14,6 +14,8 @@ jobs:
               cache: 'yarn'
 
           - run: yarn
+          - run: yarn lint
+          - run: yarn test
           - run: yarn build
 
           - name: Copy package.json to build folder

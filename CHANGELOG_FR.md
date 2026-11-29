@@ -4,7 +4,60 @@ Toutes les modifications notables de Daikin2MQTT seront documentées dans ce fic
 
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased]
+## [2.2.1] - 2026-11-29
+
+### Corrigé
+
+- BRP069A78 : mapping des datapoints de puissance instantanée en lecture seule (W, moyenne 4 min) `domesticHotWaterTank/powerInputHeating{HeatPump,Backup,Booster}Avg4m` (`_…Tank`) et `indoorUnitHydro/powerInput{HeatingHeatPump,HeatingBackup,CoolingHeatPump}Avg4m` (`_…Hydro`) (couverture statique complète)
+
+## [2.2.0] - 2026-11-29
+
+### Corrigé
+
+- Un invalid_grant au démarrage signale aussi `authorizationRequest` au system bridge (Jeedom propose la ré-autorisation) ; détection invalid_grant / timeout d'autorisation unifiée
+- Polling cloud : les intervalles qui ne divisent pas 60 min (ex. 45) sont respectés avec des écarts réguliers, sans alternance 45/15 min qui annulait l'économie de quota
+- Les commandes ne sont plus ignorées en silence quand le polling a été suspendu plus de 3 h (cache appareils sans expiration)
+- MQTT : après une reconnexion, `system/bridge/availability` repasse à `online` et l'état de tous les appareils est republié ; une publication échouée n'est plus considérée comme envoyée
+- Le budget API n'est plus figé : le compteur journalier est relu au plus une fois par heure et la fenêtre minute expire après 60 s ; le polling reprend et les écritures ne restent plus bloquées après un quota épuisé
+- BRP069B4x : mapping `indoorUnit/name` (`_indoorUnitName`) et couverture `indoorUnit/iconId` en EXTRA audit-only (couverture statique complète)
+- LAN : le poller LAN ne bascule plus sur Onecta pour un appareil hybride injoignable ; les autres replis cloud respectent le budget API et sont suspendus jusqu'au prochain reprobe (`probeIntervalMinutes`)
+- LAN : transport attaché une seule fois par appareil (plus d'empilement de wrappers / timeouts et probes répétés sur cache)
+- LAN : écritures sérialisées par la file d'écriture par appareil et construites depuis un `get_control_info` frais (plus d'écriture concurrente perdue ni d'annulation d'un réglage fait à la télécommande IR)
+- LAN : passage ventilation/déshumidification → chaud/froid avec les consignes mémorisées par mode (`dt{mode}`/`dh{mode}`) au lieu de `--`/`M` (`PARAM NG`)
+- LAN : le mode ventilateur `fixed` depuis auto/silencieux applique une vraie vitesse (mémoire `dfr{mode}`, défaut 3)
+- LAN : une consigne écrite pour un autre mode ne remplace plus la consigne du mode actif (repli cloud)
+- LAN : les capteurs absents (`-`) ne sont plus publiés à 0 °C / 0 %
+- Local-only : un module injoignable au démarrage est retenté toutes les `probeIntervalMinutes` au lieu d'être ignoré jusqu'au redémarrage
+- Local-only : appareils conservés en mémoire (ne disparaissent plus après le TTL cache de 3 h) et routage MQTT `/set` immédiat après un poll cloud
+- Local-only : les gateways ne sont plus reconstruites à chaque poll cloud (cache gateway conservé pour les appareils locaux persistants)
+- Les erreurs fatales (`invalid_grant`, échec d'authentification, timeout d'autorisation, identifiants manquants, erreur de démarrage) arrêtent désormais le démon via le même arrêt propre que SIGINT/SIGTERM (timers, cron, WebSocket, MQTT) au lieu d'un `process.exit` brutal
+- Démarrage : une erreur asynchrone pendant l'attente de l'autorisation OAuth ne fait plus planter le démon (le handler `unhandledRejection` est posé avant le démarrage)
+
+### Sécurité
+
+- Les clés inconnues d'un message `/set` sont ignorées au lieu d'être écrites sur la gateway en cache
+- Suppression du paquet abandonné `ip` (alerte SSRF sans correctif) ; détection de l'adresse du callback OIDC réimplémentée avec `os.networkInterfaces()` (même résultat : première IPv4 privée du LAN, sinon 127.0.0.1)
+- Rafraîchissement du lockfile : `socks` 2.8.11 / `ip-address` 10.7.6 (via `mqtt`) et `diff` 4.0.4 (via `ts-node`) — `yarn audit` : 0 vulnérabilité
+
+### Modifié
+
+- Dépendance `cache-manager` retirée (cache mémoire interne)
+- Interne : `validateData` et `validateDataPath` fusionnées en une seule `validateAndSend` (aucun changement de comportement)
+- Validation de configuration réécrite avec zod (messages inchangés) ; les valeurs NaN et les types inattendus qui faisaient planter l'ancien validateur sont désormais rejetés avec le message du champ
+- **Node.js ≥ 22.13 requis** (Node 20 en fin de vie ; 22.13 est le minimum de la chaîne d'outils ESLint 10)
+- Dépendances : retrait de `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` inutilisés (node-cron 4 embarque ses types) ; `reflect-metadata` déplacé dans `dependencies` (requis à l'exécution par les gateways) ; mises à jour `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
+- Plus de publication MQTT / commandes Jeedom pour les leaves Onecta `iconId` ; couverture via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (retrait de `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, cmds icône hydro/UI)
+
+### Ajouté
+
+- Contrôle LAN local pour modules Online Controller (`BRP069A42` / `A43` / `B41`) : priorité HTTP local si joignable, sinon cloud Onecta
+- `authMode: local` — fonctionnement sans Onecta (MQTT + appareils LAN uniquement ; pas de client cloud)
+- Config `daikin.local` (`enabled`, `timeoutMs`, `probeIntervalMinutes`, `pollIntervalSeconds`, `devices`, `overrides`)
+- Poller LAN dédié (`pollIntervalSeconds`, défaut 60 s) indépendant du cron cloud / quota Onecta ; `authMode: local` sans polling cloud
+- MQTT `_device.accessMode` (`cloud` | `local` | `hybrid`) et `_device.controlPath` (`local` | `cloud` | `degraded_cloud`)
+- Guide `docs/workflows/local-control.md`
+- `npm test` (build + tous les tests unitaires découverts par `scripts/run-unit-tests.mjs` + smoke tests OAuth + vérification des schémas) et `npm run test:unit [-- filtre]` ; le CI lance désormais `yarn lint` et `yarn test` avant de publier `release-*`
+- ESLint 10 + typescript-eslint (`npm run lint` / `lint:fix`, flat config `eslint.config.mjs` ; `src/daikin-cloud` vendorisé exclu, `no-explicit-any` en avertissement) ; corrections des remontées existantes (code inutilisé, `prefer-const`, `@ts-ignore` → `@ts-expect-error`, `cause` des erreurs)
 
 ---
 
