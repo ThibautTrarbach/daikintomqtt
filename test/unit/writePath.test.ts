@@ -99,10 +99,31 @@ async function temperatureWriteUsesPath(): Promise<void> {
 	assert.deepEqual(JSON.parse(call.options.body), { value: 26, path: '/operationModes/cooling/setpoints/roomTemperature' });
 }
 
+async function identicalValueSkipped(): Promise<void> {
+	reset();
+	const device = makeDevice();
+	const gateway = getModels(device);
+	await eventValue(device, gateway, { _onOffMode: 'off' });
+	assert.equal(calls.length, 0, 'identical value must not be sent');
+}
+
+async function aboveMaxIsClamped(): Promise<void> {
+	reset();
+	const device = makeDevice();
+	const gateway = getModels(device);
+	const max = device.getData('climateControl', 'temperatureControl', '/operationModes/cooling/setpoints/roomTemperature').maxValue;
+	await eventValue(device, gateway, { _temperatureControl: max + 10 });
+	const call = calls.find((c) => c.path.endsWith('/characteristics/temperatureControl'));
+	assert.ok(call, 'temperatureControl PATCH expected');
+	assert.equal(JSON.parse(call.options.body).value, max);
+}
+
 async function main(): Promise<void> {
 	await commandSentWhenDeviceNotCached();
 	await unknownKeysIgnored();
 	await temperatureWriteUsesPath();
+	await identicalValueSkipped();
+	await aboveMaxIsClamped();
 	console.log('writePath.test.ts: all tests passed');
 }
 
