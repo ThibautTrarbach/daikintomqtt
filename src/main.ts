@@ -56,6 +56,17 @@ import { setTimeout } from "timers/promises";
 		});
 		process.on('SIGINT', () => { void requestShutdown(0, 'SIGINT'); });
 		process.on('SIGTERM', () => { void requestShutdown(0, 'SIGTERM'); });
+		process.on('unhandledRejection', (reason) => {
+			const message = reason instanceof Error ? reason.message : String(reason);
+			if (isShuttingDown() && message.includes('client disconnecting')) {
+				global.logger.debug(`[main.ts] => Ignored unhandled rejection during shutdown: ${message}`);
+				return;
+			}
+			global.logger.error(`[main.ts] => Unhandled rejection: ${message}`);
+			if (reason instanceof Error && reason.stack) {
+				global.logger.debug(`[main.ts] => Stack trace: ${reason.stack}`);
+			}
+		});
 
 		global.logger.info("[main.ts] => Starting DaikinToMQTT");
 
@@ -83,17 +94,6 @@ import { setTimeout } from "timers/promises";
 
 		global.logger.info("[main.ts] => DaikinToMQTT started successfully!");
 
-		process.on('unhandledRejection', (reason) => {
-			const message = reason instanceof Error ? reason.message : String(reason);
-			if (isShuttingDown() && message.includes('client disconnecting')) {
-				global.logger.debug(`[main.ts] => Ignored unhandled rejection during shutdown: ${message}`);
-				return;
-			}
-			global.logger.error(`[main.ts] => Unhandled rejection: ${message}`);
-			if (reason instanceof Error && reason.stack) {
-				global.logger.debug(`[main.ts] => Stack trace: ${reason.stack}`);
-			}
-		});
 	} catch (error) {
 		// If logger is not yet initialized, use console
 		if (!global.logger) {

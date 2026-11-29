@@ -24,6 +24,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 - Local-only : appareils conservés en mémoire (ne disparaissent plus après le TTL cache de 3 h) et routage MQTT `/set` immédiat après un poll cloud
 - Local-only : les gateways ne sont plus reconstruites à chaque poll cloud (cache gateway conservé pour les appareils locaux persistants)
 - Les erreurs fatales (`invalid_grant`, échec d'authentification, timeout d'autorisation, identifiants manquants, erreur de démarrage) arrêtent désormais le démon via le même arrêt propre que SIGINT/SIGTERM (timers, cron, WebSocket, MQTT) au lieu d'un `process.exit` brutal
+- Démarrage : une erreur asynchrone pendant l'attente de l'autorisation OAuth ne fait plus planter le démon (le handler `unhandledRejection` est posé avant le démarrage)
 
 ### Sécurité
 
