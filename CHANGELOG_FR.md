@@ -8,6 +8,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ### Corrigé
 
+- MQTT : après une reconnexion, `system/bridge/availability` repasse à `online` et l'état de tous les appareils est republié ; une publication échouée n'est plus considérée comme envoyée
 - Le budget API se réinitialise à minuit (heure locale) et la fenêtre minute expire après 60 s : le polling reprend et les écritures ne restent plus bloquées après un quota épuisé
 - BRP069B4x : mapping `indoorUnit/name` (`_indoorUnitName`) et couverture `indoorUnit/iconId` en EXTRA audit-only (couverture statique complète)
 - LAN : le poller LAN ne bascule plus sur Onecta pour un appareil hybride injoignable ; les autres replis cloud respectent le budget API et sont suspendus jusqu'au prochain reprobe (`probeIntervalMinutes`)
