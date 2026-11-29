@@ -8,6 +8,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ### Corrigé
 
+- Un invalid_grant au démarrage signale aussi `authorizationRequest` au system bridge (Jeedom propose la ré-autorisation) ; détection invalid_grant / timeout d'autorisation unifiée
 - Polling cloud : les intervalles qui ne divisent pas 60 min (ex. 45) sont respectés avec des écarts réguliers, sans alternance 45/15 min qui annulait l'économie de quota
 - Les commandes ne sont plus ignorées en silence quand le polling a été suspendu plus de 3 h (cache appareils sans expiration)
 - MQTT : après une reconnexion, `system/bridge/availability` repasse à `online` et l'état de tous les appareils est republié ; une publication échouée n'est plus considérée comme envoyée

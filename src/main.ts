@@ -13,12 +13,10 @@ import {clearPostActionTimer} from "./modules/actionRefresh";
 import {pausePolling} from "./modules/cron";
 import {disableDaikinWebSocket} from "./modules/daikin";
 import {disconnectMqttClient} from "./modules/mqttLifecycle";
-import {beginShutdown, isShuttingDown, requestShutdown, setShutdownHandler} from "./modules/shutdown";
-import {getTokenFilePath} from "./modules/tokenPaths";
+import {isShuttingDown, requestShutdown, setShutdownHandler} from "./modules/shutdown";
+import {handleAuthorizationTimeoutShutdown, handleInvalidGrantShutdown, isAuthorizationTimeout, isInvalidGrant} from "./modules/authFailure";
 import {cleanupLegacyNewConfigDir} from "./modules/paths";
 import {createCache} from "cache-manager";
-import fs from "fs";
-import { setTimeout } from "timers/promises";
 
 
 (async () => {
@@ -121,43 +119,10 @@ import { setTimeout } from "timers/promises";
 		log.debug(`[main.ts] => Stack trace: ${error.stack}`);
 	}
 
-	// Handle invalid_grant error (invalid token)
-	if ((error as any)?.error === "invalid_grant" || (error instanceof Error && error.message.includes("invalid_grant"))) {
-		try {
-			log.error('[main.ts] => Invalid token detected, deleting old token. A reconnection will be required.');
-			const tokenPath = getTokenFilePath();
-			
-			if (fs.existsSync(tokenPath)) {
-				fs.unlinkSync(tokenPath);
-				log.info(`[main.ts] => Token file deleted: ${tokenPath}`);
-			} else {
-				log.warn(`[main.ts] => Token file does not exist: ${tokenPath}`);
-			}
-		} catch (e) {
-			log.error(`[main.ts] => Error deleting token: ${e instanceof Error ? e.message : String(e)}`);
-			log.error(`[main.ts] => Please manually delete the file: ${getTokenFilePath()}`);
-		}
-		await requestShutdown(1, 'invalid_grant at startup');
-	} 
-	// Handle authorization timeout
-	else if ((error instanceof Error && error.message.includes("Authorization time out")) || 
-	         (error instanceof Error && error.message.includes("authorization timeout")) ||
-	         String(error).includes("Authorization time out")) {
-		log.error('[main.ts] => Authorization timeout detected. Please restart DaikinToMQTT and try again.');
-		
-		try {
-			beginShutdown();
-			const {updateSystemBridge} = await import("./modules/daikin");
-			await updateSystemBridge(null, [], {authorizationTimeout: true});
-			log.info('[main.ts] => System module updated with timeout state');
-		} catch (updateError) {
-			log.error(`[main.ts] => Error updating system bridge: ${updateError instanceof Error ? updateError.message : String(updateError)}`);
-		}
-		
-		log.error('[main.ts] => Please restart DaikinToMQTT and try again.');
-		// Let the retained system bridge state reach the broker before disconnecting
-		await setTimeout(5000);
-		await requestShutdown(1, 'authorization timeout at startup');
+	if (isInvalidGrant(error)) {
+		await handleInvalidGrantShutdown('startup').catch(() => {});
+	} else if (isAuthorizationTimeout(error)) {
+		await handleAuthorizationTimeoutShutdown('startup').catch(() => {});
 	}
 	// Other errors
 	else {

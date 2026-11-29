@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An invalid_grant at startup now also sets `authorizationRequest` on the system bridge (Jeedom offers re-authorization); invalid_grant / authorization timeout detection unified
 - Cloud polling: intervals that do not divide 60 min (e.g. 45) now give regular gaps instead of alternating 45/15 min, which cancelled the quota saving
 - Commands are no longer silently ignored when polling was suspended for more than 3 h (device cache now has no expiry)
 - MQTT: after a reconnection `system/bridge/availability` goes back to `online` and the state of all devices is republished; a failed publish is no longer treated as sent

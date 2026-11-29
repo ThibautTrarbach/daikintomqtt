@@ -17,6 +17,8 @@ import {
 	handleAuthorizationTimeoutShutdown,
 	handleInvalidGrantShutdown,
 	isAuthFailure,
+	isAuthorizationTimeout,
+	isInvalidGrant,
 } from "./authFailure";
 import {
 	attachLocalToCloudDevices,
@@ -244,17 +246,13 @@ async function loadDaikinAPI() {
 		}
 
 		const errorMessage = error instanceof Error ? error.message : String(error);
-		const errorString = String(error);
 		
 		// Handle authorization timeout - exit daemon immediately
-		if (errorMessage.includes("Authorization time out") || 
-		    errorMessage.includes("authorization timeout") ||
-		    errorString.includes("Authorization time out") ||
-		    errorString.includes("authorization timeout")) {
+		if (isAuthorizationTimeout(error)) {
 			await handleAuthorizationTimeoutShutdown('error handler');
 		}
 		// Handle invalid_grant error (invalid token) - delete token and exit
-		else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || (error as any)?.error === "invalid_grant") {
+		else if (isInvalidGrant(error)) {
 			await handleInvalidGrantShutdown('error handler');
 		} else if (isAuthFailure(error)) {
 			logger.error(`[daikin.ts] => Daikin client authentication error: ${errorMessage}`);
@@ -906,17 +904,13 @@ async function getDevices(force: boolean = false, reason: string = "unspecified"
 				return merged;
 			} catch (cloudError) {
 				const errorMessage = cloudError instanceof Error ? cloudError.message : String(cloudError);
-				const errorString = String(cloudError);
 				
 				// Handle authorization timeout - exit daemon immediately
-				if (errorMessage.includes("Authorization time out") || 
-				    errorMessage.includes("authorization timeout") ||
-				    errorString.includes("Authorization time out") ||
-				    errorString.includes("authorization timeout")) {
+				if (isAuthorizationTimeout(cloudError)) {
 					await handleAuthorizationTimeoutShutdown('getDevices');
 				}
 				// Handle invalid_grant error (invalid token) - delete token and exit
-				else if (errorMessage.includes("invalid_grant") || errorString.includes("invalid_grant") || (cloudError as any)?.error === "invalid_grant") {
+				else if (isInvalidGrant(cloudError)) {
 					await handleInvalidGrantShutdown('getDevices');
 				}
 				

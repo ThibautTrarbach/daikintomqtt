@@ -8,6 +8,19 @@ import { getTokenFilePath } from "./tokenPaths";
 import { AuthenticationError } from "./errorHandler";
 import { beginShutdown, requestShutdown } from "./shutdown";
 import { updateSystemBridge } from "./systemBridgePublisher";
+import { setTimeout as sleep } from "timers/promises";
+
+function errorTexts(error: unknown): string[] {
+	return [error instanceof Error ? error.message : String(error), String(error)];
+}
+
+function isInvalidGrant(error: unknown): boolean {
+	return (error as { error?: unknown })?.error === 'invalid_grant' || errorTexts(error).some((t) => t.includes('invalid_grant'));
+}
+
+function isAuthorizationTimeout(error: unknown): boolean {
+	return errorTexts(error).some((t) => t.includes('Authorization time out') || t.includes('authorization timeout'));
+}
 
 function isAuthFailure(error: unknown): boolean {
 	if (error instanceof AuthenticationError) {
@@ -37,6 +50,8 @@ async function handleAuthorizationTimeoutShutdown(context: string): Promise<neve
 	}
 
 	logger.error('[authFailure.ts] => Please restart DaikinToMQTT and try again.');
+	// Let the retained system bridge state reach the broker before disconnecting
+	await sleep(5000);
 	await requestShutdown(1, `authorization timeout (${context})`);
 	throw new AuthenticationError('Authorization timeout');
 }
@@ -81,4 +96,6 @@ export {
 	handleAuthorizationTimeoutShutdown,
 	handleInvalidGrantShutdown,
 	isAuthFailure,
+	isAuthorizationTimeout,
+	isInvalidGrant,
 };
