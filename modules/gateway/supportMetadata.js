@@ -1,7 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SUPPORT_CMD_KEYS = exports.REDACTED = exports.GITHUB_ISSUE_URL = void 0;
-exports.redactSensitiveValue = redactSensitiveValue;
 exports.isSupportValueEmpty = isSupportValueEmpty;
 exports.extractUnitModels = extractUnitModels;
 exports.sanitizeUnitModelsForReport = sanitizeUnitModelsForReport;
@@ -62,9 +61,6 @@ function readGatewayField(device, managementPoint, field) {
     catch {
         return '';
     }
-}
-function redactSensitiveValue() {
-    return exports.REDACTED;
 }
 function isSupportValueEmpty(value) {
     const trimmed = value.trim();

@@ -4,7 +4,7 @@ exports.OnectaOIDCCallbackServer = void 0;
 const node_path_1 = require("node:path");
 const node_https_1 = require("node:https");
 const promises_1 = require("node:fs/promises");
-const ip_1 = require("ip");
+const lan_address_1 = require("./lan-address");
 const oidc_utils_1 = require("./oidc-utils");
 class OnectaOIDCCallbackServer {
     #config;
@@ -42,7 +42,7 @@ class OnectaOIDCCallbackServer {
         });
         let callbackUrl = config.oidcCallbackServerBaseUrl;
         if (!callbackUrl) {
-            const oidcHostname = config.oidcCallbackServerExternalAddress ?? (0, ip_1.address)('public');
+            const oidcHostname = config.oidcCallbackServerExternalAddress ?? (0, lan_address_1.resolveLanIPv4Address)();
             const oidcPort = config.oidcCallbackServerPort ?? server.address().port;
             callbackUrl = `https://${oidcHostname}:${oidcPort}`;
         }

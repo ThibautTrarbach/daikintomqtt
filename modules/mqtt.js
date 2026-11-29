@@ -12,7 +12,7 @@ const shutdown_1 = require("./shutdown");
 async function getOptions() {
     const clientId = `mqtt_${Math.random().toString(16).slice(3)}`;
     const baseTopic = config.mqtt.topic;
-    let option = {
+    const option = {
         clientId,
         clean: true,
         connectTimeout: config.mqtt.connectTimeout,
@@ -33,15 +33,20 @@ async function loadMQTTClient() {
         if (!config.mqtt) {
             throw new Error("MQTT configuration not found");
         }
-        let options = await getOptions();
+        const options = await getOptions();
         const mqttHost = `mqtt://${config.mqtt.host}:${config.mqtt.port}`;
         logger.info(`[mqtt.ts] => Connecting to MQTT broker: ${config.mqtt.host}:${config.mqtt.port}`);
         logger.debug(`[mqtt.ts] => Connection options: clientId=${options.clientId}, clean=${options.clean}, timeout=${options.connectTimeout}ms`);
         global.mqttClient = (0, mqtt_1.connect)(mqttHost, options);
         mqttClient.on('connect', () => {
             logger.info(`[mqtt.ts] => Connected to MQTT broker: ${mqttHost}`);
-            void publishConfig('availability', 'online');
-            void (0, mqttLifecycle_1.triggerMqttRepublish)();
+            lastPublished.clear();
+            void (async () => {
+                await publishConfig('availability', 'online');
+                await (0, mqttLifecycle_1.triggerMqttRepublish)();
+            })().catch((error) => {
+                logger.error(`[mqtt.ts] => Republish after connect failed: ${error instanceof Error ? error.message : String(error)}`);
+            });
         });
         mqttClient.on('error', (error) => {
             logger.error(`[mqtt.ts] => MQTT connection error: ${error.message}`);
@@ -81,12 +86,7 @@ async function loadMQTTClient() {
         throw error;
     }
 }
-function shouldSkipPublish(topic, data, cachedData) {
-    if (config.system?.publishOnDelta === false) {
-        return false;
-    }
-    return cachedData === data;
-}
+const lastPublished = new Map();
 async function publishToMQTT(topic, data) {
     try {
         if ((0, shutdown_1.isShuttingDown)()) {
@@ -103,12 +103,10 @@ async function publishToMQTT(topic, data) {
         if (!mqttClient.connected) {
             logger.warn(`[mqtt.ts] => MQTT client not connected, attempting to publish to topic: ${topic}`);
         }
-        const cachedData = await cache.get(topic);
-        if (shouldSkipPublish(topic, data, cachedData)) {
-            logger.debug(`[mqtt.ts] => Identical data in cache for ${topic}, publication skipped`);
+        if (config.system?.publishOnDelta !== false && lastPublished.get(topic) === data) {
+            logger.debug(`[mqtt.ts] => Identical data already published for ${topic}, publication skipped`);
             return;
         }
-        await cache.set(topic, data);
         const fullTopic = config.mqtt.topic + "/" + topic;
         const dataSize = Buffer.byteLength(data, 'utf8');
         logger.debug(`[mqtt.ts] => Publishing to ${fullTopic} (${dataSize} bytes)`);
@@ -126,6 +124,7 @@ async function publishToMQTT(topic, data) {
                     reject(error);
                 }
                 else {
+                    lastPublished.set(topic, data);
                     logger.debug(`[mqtt.ts] => Data published successfully to ${fullTopic}`);
                     resolve();
                 }
@@ -155,7 +154,7 @@ async function clearRetainedTopic(relativeTopic) {
     }
     const fullTopic = config.mqtt.topic + '/' + relativeTopic;
     logger.debug(`[mqtt.ts] => Clearing retained message on ${fullTopic}`);
-    await cache.del(relativeTopic);
+    lastPublished.delete(relativeTopic);
     return new Promise((resolve, reject) => {
         const publishTimeout = setTimeout(() => {
             reject(new Error(`Timeout clearing retained message on ${fullTopic}`));

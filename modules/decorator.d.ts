@@ -6,5 +6,3 @@ export interface IAllPropertyMetadata {
     [key: string]: ModulesDescriptionMetadata | ModulePropertyMetadata | ModuleDeviceMetadata;
 }
 export declare function modulesDataDescription(metadata: ModulesDescriptionMetadata): PropertyDecorator;
-export declare function modulesDaikinAcces(metadata: ModulePropertyMetadata): PropertyDecorator;
-export declare function modulesDaikinDevice(metadata: ModuleDeviceMetadata): PropertyDecorator;

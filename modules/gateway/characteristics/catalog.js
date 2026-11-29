@@ -6,7 +6,6 @@ exports.multiZoneDeviceInfo = multiZoneDeviceInfo;
 exports.consumptionPack = consumptionPack;
 exports.stateBool = stateBool;
 exports.stringField = stringField;
-exports.iconIdField = iconIdField;
 exports.sensoryTemperature = sensoryTemperature;
 exports.sensoryHumidity = sensoryHumidity;
 exports.operationModeClimate = operationModeClimate;
@@ -21,6 +20,7 @@ exports.gatewayDiagnosticsPack = gatewayDiagnosticsPack;
 exports.auxiliaryUnitPack = auxiliaryUnitPack;
 exports.auxiliaryUnitInfoPack = auxiliaryUnitInfoPack;
 exports.hydroAndUiInfoPack = hydroAndUiInfoPack;
+exports.powerInputPack = powerInputPack;
 exports.zoneStatusPack = zoneStatusPack;
 const typeConstants_1 = require("../typeConstants");
 function standardGatewayDeviceInfo(managementPoint, nameDataPoint = 'name') {
@@ -111,21 +111,6 @@ function stringField(managementPoint, dataPoint, label, opts = {}) {
             settable: opts.settable ?? false,
             type: typeConstants_1.typeEnum.string,
             ...(opts.values ? { values: opts.values } : {}),
-        },
-    };
-}
-function iconIdField(managementPoint, propertyKey, label = 'Icon ID') {
-    return {
-        propertyKey,
-        daikin: {
-            managementPoint,
-            dataPoint: 'iconId',
-            converter: typeConstants_1.converterEnum.numeric,
-        },
-        description: {
-            name: label,
-            settable: false,
-            type: typeConstants_1.typeEnum.numeric,
         },
     };
 }
@@ -411,7 +396,6 @@ function gatewayDiagnosticsPack() {
         stateBool(MP, 'isInErrorState', 'Gateway Error State', { propertyKey: '_gatewayIsInErrorState' }),
         stringField(MP, 'errorCode', 'Gateway Error Code', { propertyKey: '_gatewayErrorCode' }),
         stringField(MP, 'name', 'Gateway Name', { propertyKey: '_gatewayName' }),
-        iconIdField(MP, '_gatewayIconId', 'Gateway Icon ID'),
     ];
 }
 function demandControlPack(managementPoint) {
@@ -454,7 +438,7 @@ function demandControlPack(managementPoint) {
 function auxiliaryUnitPack(managementPoint, labelPrefix) {
     const chars = [];
     if (managementPoint === 'indoorUnit') {
-        chars.push(stringField(managementPoint, 'modelInfo', `${labelPrefix} Model`, { propertyKey: '_indoorUnitModelInfo' }), stringField(managementPoint, 'serialNumber', `${labelPrefix} Serial Number`, { propertyKey: '_indoorUnitSerialNumber' }), stringField(managementPoint, 'eepromVersion', `${labelPrefix} EEPROM Version`, {
+        chars.push(stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: '_indoorUnitName' }), stringField(managementPoint, 'modelInfo', `${labelPrefix} Model`, { propertyKey: '_indoorUnitModelInfo' }), stringField(managementPoint, 'serialNumber', `${labelPrefix} Serial Number`, { propertyKey: '_indoorUnitSerialNumber' }), stringField(managementPoint, 'eepromVersion', `${labelPrefix} EEPROM Version`, {
             propertyKey: '_indoorUnitEepromVersion',
         }), stateBool(managementPoint, 'dryKeepSetting', `${labelPrefix} Dry Keep`, {
             settable: true,
@@ -469,7 +453,7 @@ function auxiliaryUnitPack(managementPoint, labelPrefix) {
         }));
     }
     if (managementPoint === 'outdoorUnit') {
-        chars.push(stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: '_outdoorUnitName' }), iconIdField(managementPoint, '_outdoorUnitIconId', `${labelPrefix} Icon ID`), stringField(managementPoint, 'modelInfo', `${labelPrefix} Model`, { propertyKey: '_outdoorUnitModelInfo' }), stringField(managementPoint, 'serialNumber', `${labelPrefix} Serial Number`, { propertyKey: '_outdoorUnitSerialNumber' }), stringField(managementPoint, 'softwareVersion', `${labelPrefix} Software Version`, {
+        chars.push(stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: '_outdoorUnitName' }), stringField(managementPoint, 'modelInfo', `${labelPrefix} Model`, { propertyKey: '_outdoorUnitModelInfo' }), stringField(managementPoint, 'serialNumber', `${labelPrefix} Serial Number`, { propertyKey: '_outdoorUnitSerialNumber' }), stringField(managementPoint, 'softwareVersion', `${labelPrefix} Software Version`, {
             propertyKey: '_outdoorUnitSoftwareVersion',
         }), stringField(managementPoint, 'errorCode', `${labelPrefix} Error Code`, { propertyKey: '_outdoorUnitErrorCode' }), stateBool(managementPoint, 'isInErrorState', `${labelPrefix} Error State`, { propertyKey: '_outdoorUnitIsInErrorState' }), stateBool(managementPoint, 'isInWarningState', `${labelPrefix} Warning State`, { propertyKey: '_outdoorUnitIsInWarningState' }), stateBool(managementPoint, 'isInCautionState', `${labelPrefix} Caution State`, { propertyKey: '_outdoorUnitIsInCautionState' }), stateBool(managementPoint, 'isInDefrostState', `${labelPrefix} Defrost State`, { propertyKey: '_outdoorUnitIsInDefrostState' }));
     }
@@ -489,7 +473,6 @@ function hydroAndUiInfoPack(managementPoint, labelPrefix) {
     const chars = [
         ...auxiliaryUnitInfoPack(managementPoint, labelPrefix),
         stringField(managementPoint, 'name', `${labelPrefix} Name`, { propertyKey: `_aux${suffix}Name` }),
-        iconIdField(managementPoint, `_aux${suffix}IconId`, `${labelPrefix} Icon ID`),
     ];
     if (managementPoint === 'indoorUnitHydro') {
         chars.push(stringField(managementPoint, 'eepromVersion', `${labelPrefix} EEPROM Version`, {
@@ -511,6 +494,19 @@ function hydroAndUiInfoPack(managementPoint, labelPrefix) {
         }));
     }
     return chars;
+}
+function powerInputPack(managementPoint, labelPrefix, keySuffix, dataPoints) {
+    return dataPoints.map((dataPoint) => ({
+        propertyKey: `_${dataPoint}${keySuffix}`,
+        daikin: { managementPoint, dataPoint },
+        description: {
+            name: `${labelPrefix} ${dataPoint.replace(/^powerInput/, 'Power ').replace(/Avg4m$/, ' (4 min avg)').replace(/([a-z])([A-Z])/g, '$1 $2')}`,
+            settable: false,
+            type: typeConstants_1.typeEnum.numeric,
+            unite: 'W',
+            minMaxValue: { managementPoint, dataPoint },
+        },
+    }));
 }
 function zoneStatusPack(managementPoint, labelPrefix, keySuffix) {
     return [

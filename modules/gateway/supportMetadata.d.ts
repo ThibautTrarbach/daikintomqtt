@@ -14,7 +14,6 @@ export interface SupportEnrichmentContext {
     gatewayModelRaw?: string;
     gatewayModelResolved?: string | null;
 }
-export declare function redactSensitiveValue(): string;
 export declare function isSupportValueEmpty(value: string): boolean;
 export declare function extractUnitModels(device: DaikinCloudDevice): Record<string, string>;
 export declare function sanitizeUnitModelsForReport(device: DaikinCloudDevice): Record<string, string>;

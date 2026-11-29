@@ -39,7 +39,6 @@ exports.eventValue = eventValue;
 const decorator_1 = require("../decorator");
 const mqtt_1 = require("../mqtt");
 const actionRefresh_1 = require("../actionRefresh");
-const constants_1 = require("../constants");
 const typeConstants_1 = require("./typeConstants");
 Object.defineProperty(exports, "consumptionEnum", { enumerable: true, get: function () { return typeConstants_1.consumptionEnum; } });
 Object.defineProperty(exports, "converterEnum", { enumerable: true, get: function () { return typeConstants_1.converterEnum; } });
@@ -48,7 +47,7 @@ function isDeviceMetadataField(value) {
     return typeof value === 'object' && value !== null && 'managementPoint' in value && 'dataPoint' in value;
 }
 function convertDaikinDevice(device, gatewayClass) {
-    let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
+    const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
     createDeviceInfo(device, gatewayClass);
     Object.entries(data).forEach(entry => {
         const [key, value] = entry;
@@ -57,10 +56,10 @@ function convertDaikinDevice(device, gatewayClass) {
             if (value.multiple !== true) {
                 if (value.dataPointPath !== undefined) {
                     if (value.dataPoint == "consumptionData") {
-                        let datavalue = device.getData(value.managementPoint, value.dataPoint, value.dataPointPath);
+                        const datavalue = device.getData(value.managementPoint, value.dataPoint, value.dataPointPath);
                         if (datavalue) {
-                            let consumptionData = datavalue.value !== undefined ? datavalue.value : datavalue;
-                            let unit = datavalue.unit || consumptionData?.unit;
+                            const consumptionData = datavalue.value !== undefined ? datavalue.value : datavalue;
+                            const unit = datavalue.unit || consumptionData?.unit;
                             if (consumptionData && (consumptionData.heating || consumptionData.cooling)) {
                                 daikinValue = getConsumptionData(consumptionData, value.consumptionT, unit);
                                 if (!Array.isArray(daikinValue)) {
@@ -90,7 +89,7 @@ function convertDaikinDevice(device, gatewayClass) {
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, value.multipleValue.dataPointPath).value;
                 else
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint).value;
-                let dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
+                const dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
                 daikinValue = device.getData(value.managementPoint, value.dataPoint, dataPointPath).value ?? "auto";
             }
             if (value.converter != undefined) {
@@ -108,7 +107,7 @@ function convertDaikinDevice(device, gatewayClass) {
     });
 }
 function createDeviceInfo(device, gatewayClass) {
-    let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN_DEVICE, gatewayClass) || {};
+    const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN_DEVICE, gatewayClass) || {};
     Object.entries(data).forEach(entry1 => {
         const [key1, value1] = entry1;
         const gatewayRecord = gatewayClass;
@@ -196,6 +195,25 @@ function createDeviceInfo(device, gatewayClass) {
         }
         catch {
         }
+        try {
+            const localMeta = device.__daikinLocalMeta;
+            if (localMeta?.accessMode) {
+                gatewayClass[key1]['accessMode'] = localMeta.accessMode;
+            }
+            else {
+                gatewayClass[key1]['accessMode'] = 'cloud';
+            }
+            if (localMeta?.controlPath) {
+                gatewayClass[key1]['controlPath'] = localMeta.controlPath;
+            }
+            else {
+                gatewayClass[key1]['controlPath'] = 'cloud';
+            }
+        }
+        catch {
+            gatewayClass[key1]['accessMode'] = 'cloud';
+            gatewayClass[key1]['controlPath'] = 'cloud';
+        }
     });
 }
 function resolveMetadataKeysFromEvents(gatewayClass, events) {
@@ -214,7 +232,7 @@ async function publishOptimisticUpdate(device, gatewayClass) {
     const deviceId = device.getId();
     const cachedDevice = await cache.get(`device_${deviceId}`);
     const sourceDevice = cachedDevice ?? device;
-    await cache.set(`device_${deviceId}`, sourceDevice, 10800000);
+    await cache.set(`device_${deviceId}`, sourceDevice);
     convertDaikinDevice(sourceDevice, gatewayClass);
     const payload = JSON.stringify(gatewayClass);
     await (0, mqtt_1.publishToMQTT)(deviceId, payload);
@@ -223,8 +241,13 @@ async function publishOptimisticUpdate(device, gatewayClass) {
 async function eventValue(device, gatewayClass, events) {
     const deviceId = device.getId();
     logger.debug(`[BaseModules.ts] => eventValue called for device ${deviceId} with events: ${JSON.stringify(events)}`);
+    const known = resolveMetadataKeysFromEvents(gatewayClass, events);
     Object.entries(events).forEach(entry => {
         const [key, value] = entry;
+        if (!known.has(key.startsWith('_') ? key : `_${key}`)) {
+            logger.warn(`[BaseModules.ts] => Ignoring unknown key ${key} for device ${deviceId}`);
+            return;
+        }
         let propertyKey = key;
         if (key.startsWith('_')) {
             propertyKey = key.substring(1);
@@ -232,12 +255,8 @@ async function eventValue(device, gatewayClass, events) {
         }
         logger.debug(`[BaseModules.ts] => Assigning ${propertyKey} = ${value} (type: ${typeof value})`);
         gatewayClass[propertyKey] = value;
-        const assignedValue = gatewayClass[propertyKey];
-        const privateKey = `_${propertyKey}`;
-        const privateValue = gatewayClass[privateKey];
-        logger.debug(`[BaseModules.ts] => After assignment - ${propertyKey}: ${assignedValue}, ${privateKey}: ${privateValue}`);
     });
-    const updateResult = await updateDaikinDevice(device, gatewayClass, events);
+    const updateResult = await updateDaikinDevice(device, gatewayClass, known);
     logger.debug(`[BaseModules.ts] => eventValue - updateResult for ${deviceId}: success=${updateResult.success}, hasUpdates=${updateResult.hasUpdates}, hasErrors=${updateResult.hasErrors}`);
     try {
         const mode = config.system?.actionRefreshMode ?? 3;
@@ -264,17 +283,16 @@ async function eventValue(device, gatewayClass, events) {
         logger.error(`[BaseModules.ts] => Error handling post-action behavior: ${postActionError instanceof Error ? postActionError.message : String(postActionError)}`);
     }
 }
-async function updateDaikinDevice(device, gatewayClass, events) {
+async function updateDaikinDevice(device, gatewayClass, changedKeys) {
     const deviceId = device.getId();
     logger.debug(`[BaseModules.ts] => updateDaikinDevice called for device ${deviceId}`);
-    let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
+    const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_DAIKIN, gatewayClass) || {};
     let allSucceeded = true;
     let atLeastOneUpdate = false;
-    const changedKeys = events ? resolveMetadataKeysFromEvents(gatewayClass, events) : null;
     const entries = Object.entries(data).filter(([key]) => !changedKeys || changedKeys.has(key));
-    const operationModeEntry = entries.find(([key, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);
-    const onOffModeEntry = entries.find(([key, value]) => value.dataPoint === "onOffMode" && !value.dataPointPath);
-    const otherEntries = entries.filter(([key, value]) => {
+    const operationModeEntry = entries.find(([, value]) => value.dataPoint === "operationMode" && !value.dataPointPath);
+    const onOffModeEntry = entries.find(([, value]) => value.dataPoint === "onOffMode" && !value.dataPointPath);
+    const otherEntries = entries.filter(([, value]) => {
         const isOperationMode = value.dataPoint === "operationMode" && !value.dataPointPath;
         const isOnOffMode = value.dataPoint === "onOffMode" && !value.dataPointPath;
         return !isOperationMode && !isOnOffMode;
@@ -295,31 +313,10 @@ async function updateDaikinDevice(device, gatewayClass, events) {
         const [key, value] = entry;
         try {
             logger.debug(`[BaseModules.ts] => Processing property ${key} (dataPoint: ${value.dataPoint}, managementPoint: ${value.managementPoint})`);
-            let propertyValue = gatewayClass[key];
-            logger.debug(`[BaseModules.ts] => Initial read of ${key}: ${propertyValue} (type: ${typeof propertyValue})`);
-            if (propertyValue === undefined && key.startsWith('_')) {
-                propertyValue = gatewayClass[key];
-                logger.debug(`[BaseModules.ts] => After retry, ${key}: ${propertyValue} (type: ${typeof propertyValue})`);
-            }
-            if (propertyValue === undefined && key.startsWith('_')) {
-                const propertyKeyWithoutUnderscore = key.substring(1);
-                propertyValue = gatewayClass[propertyKeyWithoutUnderscore];
-                logger.debug(`[BaseModules.ts] => Trying without underscore ${propertyKeyWithoutUnderscore}: ${propertyValue} (type: ${typeof propertyValue})`);
-            }
-            if (propertyValue === undefined) {
-                logger.debug(`[BaseModules.ts] => WARNING: Property ${key} is undefined in gatewayClass after all attempts`);
-            }
-            else {
-                logger.debug(`[BaseModules.ts] => Successfully read property ${key}: ${propertyValue} (type: ${typeof propertyValue})`);
-            }
+            const propertyValue = gatewayClass[key];
             let updateMade = false;
             if (value.multiple !== true) {
-                if (value.dataPointPath !== undefined) {
-                    updateMade = await validateDataPath(device, value, value.dataPointPath, propertyValue);
-                }
-                else {
-                    updateMade = await validateData(device, value, propertyValue);
-                }
+                updateMade = await validateAndSend(device, value, value.dataPointPath, propertyValue);
             }
             else if (value.multiple === true) {
                 let multipleValue;
@@ -327,8 +324,8 @@ async function updateDaikinDevice(device, gatewayClass, events) {
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, value.multipleValue.dataPointPath).value;
                 else
                     multipleValue = device.getData(value.multipleValue.managementPoint, value.multipleValue.dataPoint, undefined).value;
-                let dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
-                updateMade = await validateDataPath(device, value, dataPointPath, propertyValue);
+                const dataPointPath = value.dataPointPath.replace("#value#", multipleValue);
+                updateMade = await validateAndSend(device, value, dataPointPath, propertyValue);
             }
             if (updateMade) {
                 atLeastOneUpdate = true;
@@ -363,20 +360,18 @@ async function executeSetDataWithRetry(deviceD, deviceId, def, dataPointPath, va
         baseDelay: 1000,
         maxDelay: 60000,
     });
-    await cache.set(`device_${deviceId}`, deviceD, constants_1.DEVICE_CACHE_TTL_MS);
+    await cache.set(`device_${deviceId}`, deviceD);
 }
-async function validateData(device, def, value) {
+async function validateAndSend(device, def, dataPointPath, value) {
     try {
         const deviceId = device.getId();
-        logger.debug(`[BaseModules.ts] => validateData called for ${deviceId} - ${def.managementPoint}/${def.dataPoint}, input value: ${value} (type: ${typeof value})`);
-        const deviceD = await cache.get(`device_${deviceId}`);
-        if (!deviceD) {
-            logger.error(`[BaseModules.ts] => Device ${deviceId} not found in cache`);
-            return false;
-        }
-        let params = deviceD.getData(def.managementPoint, def.dataPoint, undefined);
+        const label = dataPointPath === undefined ? `${def.managementPoint}/${def.dataPoint}` : `${def.managementPoint}/${def.dataPoint}/${dataPointPath}`;
+        logger.debug(`[BaseModules.ts] => validateAndSend called for ${deviceId} - ${label}, input value: ${value} (type: ${typeof value})`);
+        const deviceD = await cache.get(`device_${deviceId}`) ?? device;
+        const params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
         if (!params) {
-            logger.warn(`[BaseModules.ts] => Parameters not found for ${deviceId} - ${def.managementPoint}/${def.dataPoint}`);
+            const normalizedPath = dataPointPath === undefined ? '' : (dataPointPath.startsWith('/') ? dataPointPath : `/${dataPointPath}`);
+            logger.warn(`[BaseModules.ts] => Parameters not found for ${deviceId} - ${def.managementPoint}/${def.dataPoint}${normalizedPath}`);
             return false;
         }
         logger.debug(`[BaseModules.ts] => Current params value: ${params.value} (type: ${typeof params.value}), settable: ${params.settable}, values: ${params.values ? JSON.stringify(params.values) : 'N/A'}`);
@@ -386,19 +381,19 @@ async function validateData(device, def, value) {
             logger.debug(`[BaseModules.ts] => Value converted: ${valueBeforeConversion} -> ${value} (converter: ${def.converter})`);
         }
         if (String(params.value) === String(value)) {
-            logger.debug(`[BaseModules.ts] => Value identical to current value for ${deviceId} - ${def.managementPoint}/${def.dataPoint} (${params.value} === ${value}), skipping API call`);
+            logger.debug(`[BaseModules.ts] => Value identical to current value for ${deviceId} - ${label} (${params.value} === ${value}), skipping API call`);
             return false;
         }
-        let data = checkData(params, value);
+        const data = checkData(params, value);
         if (!data.isOK) {
-            logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${def.managementPoint}/${def.dataPoint}, value: ${value}`);
+            logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${label}, value: ${value}`);
             return false;
         }
         if (String(params.value) === String(data.value)) {
-            logger.debug(`[BaseModules.ts] => Value identical to current value after validation for ${deviceId} - ${def.managementPoint}/${def.dataPoint} (${params.value} === ${data.value}), skipping API call`);
+            logger.debug(`[BaseModules.ts] => Value identical to current value after validation for ${deviceId} - ${label} (${params.value} === ${data.value}), skipping API call`);
             return false;
         }
-        if (def.dataPoint === "onOffMode" && data.value === "on") {
+        if (dataPointPath === undefined && def.dataPoint === "onOffMode" && data.value === "on") {
             logger.debug(`[BaseModules.ts] => Pre-activation check: Verifying operationMode before setting onOffMode to "on" for ${deviceId}`);
             logger.debug(`[BaseModules.ts] => Pre-activation check - data.value: "${data.value}" (type: ${typeof data.value}), def.dataPoint: "${def.dataPoint}"`);
             const operationModeParams = deviceD.getData(def.managementPoint, "operationMode", undefined);
@@ -424,66 +419,12 @@ async function validateData(device, def, value) {
             }
             logger.debug(`[BaseModules.ts] => Pre-activation check PASSED: operationMode is valid, allowing onOffMode activation`);
         }
-        logger.info(`[BaseModules.ts] => API CALL - setData (reason: action_mqtt_no_dataPointPath) for ${deviceId} - ${def.managementPoint}/${def.dataPoint}: ${data.value}`);
-        logger.debug(`[BaseModules.ts] => API CALL DETAILS - managementPoint: "${def.managementPoint}", dataPoint: "${def.dataPoint}", dataPointPath: null, value: "${data.value}" (type: ${typeof data.value})`);
-        logger.debug(`[BaseModules.ts] => API CALL DETAILS - Current params value: "${params.value}", settable: ${params.settable}, values: ${params.values ? JSON.stringify(params.values) : 'N/A'}`);
-        try {
-            await executeSetDataWithRetry(deviceD, deviceId, def, undefined, data.value);
-            logger.debug(`[BaseModules.ts] => Update successful for ${deviceId} - ${def.managementPoint}/${def.dataPoint} and cache updated`);
-            return true;
-        }
-        catch (setError) {
-            logger.error(`[BaseModules.ts] => Error updating cloud for ${deviceId}: ${setError instanceof Error ? setError.message : String(setError)}`);
-            if (setError instanceof Error && setError.stack) {
-                logger.debug(`[BaseModules.ts] => Stack trace: ${setError.stack}`);
-            }
-            throw setError;
-        }
-    }
-    catch (error) {
-        logger.error(`[BaseModules.ts] => Error in validateData: ${error instanceof Error ? error.message : String(error)}`);
-        if (error instanceof Error && error.stack) {
-            logger.debug(`[BaseModules.ts] => Stack trace: ${error.stack}`);
-        }
-        throw error;
-    }
-}
-async function validateDataPath(device, def, dataPointPath, value) {
-    try {
-        const deviceId = device.getId();
-        const deviceD = await cache.get(`device_${deviceId}`);
-        if (!deviceD) {
-            logger.error(`[BaseModules.ts] => Device ${deviceId} not found in cache`);
-            return false;
-        }
-        let params = deviceD.getData(def.managementPoint, def.dataPoint, dataPointPath);
-        if (!params) {
-            const normalizedPath = dataPointPath.startsWith('/') ? dataPointPath : `/${dataPointPath}`;
-            logger.warn(`[BaseModules.ts] => Parameters not found for ${deviceId} - ${def.managementPoint}/${def.dataPoint}${normalizedPath}`);
-            return false;
-        }
-        if (def.converter !== undefined) {
-            value = convert(def.converter, value, 1);
-        }
-        if (String(params.value) === String(value)) {
-            logger.debug(`[BaseModules.ts] => Value identical to current value for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath} (${params.value} === ${value}), skipping API call`);
-            return false;
-        }
-        let data = checkData(params, value);
-        if (!data.isOK) {
-            logger.debug(`[BaseModules.ts] => Validation failed for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath}, value: ${value}`);
-            return false;
-        }
-        if (String(params.value) === String(data.value)) {
-            logger.debug(`[BaseModules.ts] => Value identical to current value after validation for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath} (${params.value} === ${data.value}), skipping API call`);
-            return false;
-        }
-        logger.info(`[BaseModules.ts] => API CALL - setData (reason: action_mqtt_with_dataPointPath='${dataPointPath}') for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath}: ${data.value}`);
-        logger.debug(`[BaseModules.ts] => API CALL DETAILS - managementPoint: "${def.managementPoint}", dataPoint: "${def.dataPoint}", dataPointPath: "${dataPointPath}", value: "${data.value}" (type: ${typeof data.value})`);
+        logger.info(`[BaseModules.ts] => API CALL - setData (reason: ${dataPointPath === undefined ? 'action_mqtt_no_dataPointPath' : `action_mqtt_with_dataPointPath='${dataPointPath}'`}) for ${deviceId} - ${label}: ${data.value}`);
+        logger.debug(`[BaseModules.ts] => API CALL DETAILS - managementPoint: "${def.managementPoint}", dataPoint: "${def.dataPoint}", dataPointPath: ${dataPointPath === undefined ? null : `"${dataPointPath}"`}, value: "${data.value}" (type: ${typeof data.value})`);
         logger.debug(`[BaseModules.ts] => API CALL DETAILS - Current params value: "${params.value}", settable: ${params.settable}, values: ${params.values ? JSON.stringify(params.values) : 'N/A'}`);
         try {
             await executeSetDataWithRetry(deviceD, deviceId, def, dataPointPath, data.value);
-            logger.debug(`[BaseModules.ts] => Update successful for ${deviceId} - ${def.managementPoint}/${def.dataPoint}/${dataPointPath} and cache updated`);
+            logger.debug(`[BaseModules.ts] => Update successful for ${deviceId} - ${label} and cache updated`);
             return true;
         }
         catch (setError) {
@@ -495,7 +436,7 @@ async function validateDataPath(device, def, dataPointPath, value) {
         }
     }
     catch (error) {
-        logger.error(`[BaseModules.ts] => Error in validateDataPath: ${error instanceof Error ? error.message : String(error)}`);
+        logger.error(`[BaseModules.ts] => Error in validateAndSend: ${error instanceof Error ? error.message : String(error)}`);
         if (error instanceof Error && error.stack) {
             logger.debug(`[BaseModules.ts] => Stack trace: ${error.stack}`);
         }
@@ -503,7 +444,7 @@ async function validateDataPath(device, def, dataPointPath, value) {
     }
 }
 function checkData(params, value) {
-    let result = {
+    const result = {
         isOK: false,
         value: value
     };
@@ -584,7 +525,7 @@ function convertConsumption(values) {
     if (!values || values.length === 0) {
         return 0;
     }
-    let consumption = parseFloat(String(values.reduce((acc, currentValue) => acc + currentValue, 0)));
+    const consumption = parseFloat(String(values.reduce((acc, currentValue) => acc + currentValue, 0)));
     return Math.round((consumption + Number.EPSILON) * 100) / 100;
 }
 function convertConsumptionToKWh(values, unit) {
@@ -612,7 +553,7 @@ function getConsumptionData(values, consumptionT, unit) {
     if (!values) {
         return [];
     }
-    let result = [];
+    let result;
     switch (consumptionT) {
         case typeConstants_1.consumptionEnum.heatingDay:
             if (!values.heating || !values.heating.d) {

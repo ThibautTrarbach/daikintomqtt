@@ -1,11 +1,11 @@
 declare function isNightTime(): boolean;
 declare function getCurrentPollingInterval(): Promise<number>;
+export declare function msUntilNextPoll(intervalMinutes: number, nowMs?: number): number;
 declare function getNextPollingAt(): number;
 declare function getMergeWithPollWindowMs(): number;
 declare function pausePolling(): void;
 declare function resumePolling(): void;
 declare function getEffectiveNextPollingAt(): number;
 declare function loadCron(): Promise<void>;
-declare function isPollingPaused(): boolean;
 declare function stopCronTasks(): void;
-export { loadCron, getNextPollingAt, getEffectiveNextPollingAt, getMergeWithPollWindowMs, isNightTime, getCurrentPollingInterval, pausePolling, resumePolling, isPollingPaused, stopCronTasks, };
+export { loadCron, getNextPollingAt, getEffectiveNextPollingAt, getMergeWithPollWindowMs, isNightTime, getCurrentPollingInterval, pausePolling, resumePolling, stopCronTasks, };

@@ -94,13 +94,13 @@ async function handleWebSocketDeviceUpdate(update) {
     const gatewayJson = JSON.stringify(gateway);
     await (0, mqtt_1.publishToMQTT)(update.deviceId, gatewayJson);
     logger.debug(`[wsUpdateMapper.ts] => Published WS update for ${update.deviceId}.${update.characteristicName}`);
-    await cache.set(`device_${update.deviceId}`, device, constants_1.DEVICE_CACHE_TTL_MS);
+    await cache.set(`device_${update.deviceId}`, device);
     const cachedDevices = await cache.get('devices');
     if (cachedDevices) {
         const idx = cachedDevices.findIndex((d) => d.getId() === update.deviceId);
         if (idx >= 0) {
             cachedDevices[idx] = device;
-            await cache.set('devices', cachedDevices, constants_1.DEVICE_CACHE_TTL_MS);
+            await cache.set('devices', cachedDevices);
         }
     }
 }
