@@ -65,6 +65,7 @@ CI runs `yarn lint` and `yarn test` before publishing a `release-*` branch. See 
 | Document | Purpose |
 |----------|---------|
 | [docs/architecture.md](docs/architecture.md) | Layer map, init sequence, file roles |
+| [docs/jeedom-commands-catalog.md](docs/jeedom-commands-catalog.md) | Inventaire commandes Jeedom (info/action) par équipement |
 | [docs/mapping-datapoints.md](docs/mapping-datapoints.md) | Add/fix static datapoint mappings |
 | [docs/workflows/add-device-model.md](docs/workflows/add-device-model.md) | Support a new BRP069 model |
 | [docs/workflows/mqtt-contract.md](docs/workflows/mqtt-contract.md) | MQTT topics, payloads, Jeedom contract |

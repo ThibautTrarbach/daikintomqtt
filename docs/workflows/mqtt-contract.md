@@ -146,4 +146,7 @@ After MQTT-related changes:
 3. If adding characteristics: `node test/unit/apiCoverageAudit.test.js`
 4. Manually verify Jeedom command creation if integration format changed
 
-See also: [mapping-datapoints.md](../mapping-datapoints.md) for adding fields that publish over MQTT.
+See also:
+
+- [mapping-datapoints.md](../mapping-datapoints.md) — adding fields that publish over MQTT
+- [jeedom-commands-catalog.md](../jeedom-commands-catalog.md) — inventaire complet des commandes Jeedom (info/action) par famille d’équipement, pour les `generic_type`
