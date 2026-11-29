@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `cache-manager` dependency removed (internal in-memory cache)
 - Internal: `validateData` and `validateDataPath` merged into a single `validateAndSend` (no behavior change)
+- Configuration validation rewritten with zod (messages unchanged)
 - **Node.js ≥ 22.13 required** (Node 20 is end-of-life; 22.13 is the minimum supported by the ESLint 10 dev toolchain)
 - Dependencies: removed unused `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` (node-cron 4 ships its own types); `reflect-metadata` moved to `dependencies` (required at runtime by gateways); bumped `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1
 - Stop publishing Onecta `iconId` leaves over MQTT / Jeedom commands; cover them via `EXTRA_DEVICE_DATAPOINTS` + `SETTABLE_MISMATCH_EXCEPTIONS` (removed `_iconId`, `_iconIdMain`, `_iconIdTank`, `_gatewayIconId`, `_outdoorUnitIconId`, hydro/UI icon cmds)

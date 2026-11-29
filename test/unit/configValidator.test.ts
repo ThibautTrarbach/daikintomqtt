@@ -286,6 +286,8 @@ const cases: Array<[string, (c: any) => any, ValidationError[]]> = [
 		{ field: 'integration.homeassistant.discoveryPrefix', message: 'Discovery prefix can only contain letters, numbers, dashes and underscores', value: 'home assistant' },
 	]],
 	['integration absent accepted', (c) => { delete c.integration; return c; }, []],
+	['optional keys absent accepted', (c) => { for (const k of ['actionRefreshMode', 'actionRefreshDelaySeconds', 'actionRefreshStrategy', 'mergeWithPollWindowMinutes', 'commandCoalesceMs', 'energyStatsRefreshTime', 'dynamicFallback', 'exposeReadOnly', 'publishOnDelta', 'polling']) delete c.system[k]; for (const k of ['authMode', 'httpTransport', 'enableWebSocket', 'useMock', 'mockId', 'authorizationTimeoutSeconds']) delete c.daikin[k]; c.daikin.local = {}; delete c.integration.homeassistant.discoveryPrefix; return c; }, []],
+	['empty PHP arrays as sections accepted', (c) => { c.daikin.local = []; c.integration = []; return c; }, []],
 	['several sections, errors in code order', (c) => { c.integration.jeedom = 1; c.mqtt.topic = '+'; c.mqtt.port = 'x'; c.daikin.clientPort = -1; c.daikin.local.timeoutMs = 1; c.system.publishOnDelta = 0; c.system.polling.nightEnd = -1; c.system.logLevel = 'trace'; return c; }, [
 		{ field: 'system.logLevel', message: 'Log level must be one of: error, warn, info, debug, verbose', value: 'trace' },
 		{ field: 'system.polling.nightEnd', message: 'Night period end hour must be between 0 and 23', value: -1 },
