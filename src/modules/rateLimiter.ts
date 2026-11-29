@@ -10,6 +10,20 @@ interface RateLimitInfo {
 	lastUpdate: number; // Timestamp of last update
 }
 
+interface RateLimitSnapshot {
+	limitMinute?: number;
+	remainingMinute?: number;
+	limitDay?: number;
+	remainingDay?: number;
+}
+
+const MINUTE_WINDOW_MS = 60_000;
+
+/** Local midnight of the day containing nowMs (DST-safe). */
+function startOfLocalDay(nowMs: number): number {
+	return new Date(nowMs).setHours(0, 0, 0, 0);
+}
+
 interface RetryQueueItem {
 	id: string;
 	operation: () => Promise<any>;
@@ -76,59 +90,31 @@ class RateLimiter {
 		return `${remaining ?? '?'}/${limit}`;
 	}
 
-	private isMinuteLimitBlocking(): boolean {
-		if (!this.rateLimitInfo) {
-			return false;
+	/**
+	 * Current quota values; remaining counters expire with their window
+	 * (minute: 60 s, day: local midnight), limits are always returned.
+	 */
+	getCurrentStatus(nowMs: number = Date.now()): RateLimitSnapshot {
+		const info = this.rateLimitInfo;
+		if (!info) {
+			return {};
 		}
-		const { limitMinute, remainingMinute } = this.rateLimitInfo;
-		return limitMinute != null && limitMinute > 0 && (remainingMinute ?? 0) <= 0;
+		return {
+			limitMinute: info.limitMinute,
+			remainingMinute: nowMs - info.lastUpdate >= MINUTE_WINDOW_MS ? undefined : info.remainingMinute,
+			limitDay: info.limitDay,
+			remainingDay: info.lastUpdate < startOfLocalDay(nowMs) ? undefined : info.remainingDay,
+		};
+	}
+
+	private isMinuteLimitBlocking(): boolean {
+		const { limitMinute, remainingMinute } = this.getCurrentStatus();
+		return limitMinute != null && limitMinute > 0 && remainingMinute !== undefined && remainingMinute <= 0;
 	}
 
 	private isDayLimitBlocking(): boolean {
-		if (!this.rateLimitInfo) {
-			return false;
-		}
-		const { limitDay, remainingDay } = this.rateLimitInfo;
-		return limitDay != null && limitDay > 0 && (remainingDay ?? 0) <= 0;
-	}
-
-	/**
-	 * Loads rate limiting information from cache
-	 */
-	async loadRateLimitFromCache(): Promise<void> {
-		try {
-			const [limitMinute, remainingMinute, limitDay, remainingDay] = await Promise.all([
-				cache.get('rate/limitMinute'),
-				cache.get('rate/remainingMinute'),
-				cache.get('rate/limitDay'),
-				cache.get('rate/remainingDay')
-			]);
-
-			if (
-				limitMinute !== undefined || remainingMinute !== undefined
-				|| limitDay !== undefined || remainingDay !== undefined
-			) {
-				const previous = this.rateLimitInfo;
-				this.rateLimitInfo = {
-					limitMinute: limitMinute !== undefined
-						? (Number(limitMinute) || undefined)
-						: previous?.limitMinute,
-					remainingMinute: remainingMinute !== undefined
-						? Number(remainingMinute)
-						: previous?.remainingMinute,
-					limitDay: limitDay !== undefined
-						? (Number(limitDay) || undefined)
-						: previous?.limitDay,
-					remainingDay: remainingDay !== undefined
-						? Number(remainingDay)
-						: previous?.remainingDay,
-					lastUpdate: Date.now(),
-				};
-				logger.debug(`[rateLimiter.ts] => Rate limit loaded from cache`);
-			}
-		} catch (error) {
-			logger.warn(`[rateLimiter.ts] => Error loading rate limit from cache: ${error instanceof Error ? error.message : String(error)}`);
-		}
+		const { limitDay, remainingDay } = this.getCurrentStatus();
+		return limitDay != null && limitDay > 0 && remainingDay !== undefined && remainingDay <= 0;
 	}
 
 	/**
@@ -141,12 +127,14 @@ class RateLimiter {
 		}
 
 		if (this.isDayLimitBlocking()) {
-			logger.warn(`[rateLimiter.ts] => Daily rate limit reached - Day: ${this.formatLimit(this.rateLimitInfo.remainingDay, this.rateLimitInfo.limitDay)}`);
+			const st = this.getCurrentStatus();
+			logger.warn(`[rateLimiter.ts] => Daily rate limit reached - Day: ${this.formatLimit(st.remainingDay, st.limitDay)}`);
 			return false;
 		}
 
 		if (this.isMinuteLimitBlocking()) {
-			logger.warn(`[rateLimiter.ts] => Minute rate limit reached - Minute: ${this.formatLimit(this.rateLimitInfo.remainingMinute, this.rateLimitInfo.limitMinute)}`);
+			const st = this.getCurrentStatus();
+			logger.warn(`[rateLimiter.ts] => Minute rate limit reached - Minute: ${this.formatLimit(st.remainingMinute, st.limitMinute)}`);
 			return false;
 		}
 
@@ -172,11 +160,10 @@ class RateLimiter {
 		}
 
 		if (this.isDayLimitBlocking()) {
-			const now = new Date();
-			const tomorrow = new Date(now);
+			const nowMs = Date.now();
+			const tomorrow = new Date(startOfLocalDay(nowMs));
 			tomorrow.setDate(tomorrow.getDate() + 1);
-			tomorrow.setHours(0, 0, 0, 0);
-			const msUntilMidnight = tomorrow.getTime() - now.getTime();
+			const msUntilMidnight = tomorrow.getTime() - nowMs;
 			waitTime = Math.max(waitTime, msUntilMidnight);
 		}
 
@@ -272,8 +259,6 @@ class RateLimiter {
 					if (waitTime > 0) {
 						logger.info(`[rateLimiter.ts] => Rate limit reached for ${operationId}, waiting ${Math.round(waitTime / 1000)}s`);
 						await this.wait(waitTime);
-						// Reload info from cache after wait
-						await this.loadRateLimitFromCache();
 						continue;
 					}
 				}
@@ -321,9 +306,7 @@ class RateLimiter {
 					// - If daily limit is reached, do not retry (abort)
 					// - If minute limit is reached (or unknown), retry up to maxRetries, every 60s
 					if (finalConfig.refreshMode) {
-						const info = this.rateLimitInfo;
-
-						if (info && info.limitDay != null && info.limitDay > 0 && (info.remainingDay ?? 0) <= 0) {
+						if (this.isDayLimitBlocking()) {
 							logger.error(`[rateLimiter.ts] => Daily rate limit reached for refresh operation ${operationId}, aborting without further retries`);
 							break;
 						}
@@ -357,8 +340,6 @@ class RateLimiter {
 					logger.info(`[rateLimiter.ts] => Waiting ${Math.round(totalDelay / 1000)}s before retry for ${operationId}`);
 					await this.wait(totalDelay);
 
-					// Reload info from cache after wait
-					await this.loadRateLimitFromCache();
 					continue;
 				}
 
@@ -483,6 +464,8 @@ export {
 	rateLimiter,
 	RateLimiter,
 	RateLimitInfo,
+	RateLimitSnapshot,
+	startOfLocalDay,
 	RetryQueueItem,
 	RetryConfig
 };

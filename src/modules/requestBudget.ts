@@ -5,6 +5,7 @@
 
 import { AUTH_MODE_MOBILE_APP } from '../daikin-cloud/constants';
 import { BUDGET_THRESHOLDS } from '../daikin-cloud/constants';
+import { rateLimiter } from './rateLimiter';
 
 export type ApiBudgetStatus = 'ok' | 'low' | 'critical' | 'exhausted';
 
@@ -26,11 +27,7 @@ function getThresholds() {
 }
 
 async function getRemainingDay(): Promise<number | undefined> {
-	const remainingDay = await cache.get('rate/remainingDay');
-	if (remainingDay === undefined || remainingDay === null) {
-		return undefined;
-	}
-	return Number(remainingDay);
+	return rateLimiter.getCurrentStatus().remainingDay;
 }
 
 function statusFromRemaining(remaining: number | undefined): ApiBudgetStatus {

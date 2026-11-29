@@ -20,6 +20,7 @@ const cacheStore = new Map<string, unknown>();
 (global as any).config = { daikin: { authMode: 'developer_portal' }, system: { commandCoalesceMs: 0 } };
 
 import { DaikinCloudDevice } from '../../src/daikin-cloud';
+import { rateLimiter } from '../../src/modules/rateLimiter';
 import { buildLanDeviceDescription, mapLanToClimateState } from '../../src/modules/local/LanMapper';
 import { LocalDeviceRegistry } from '../../src/modules/local/LocalDeviceRegistry';
 import { LocalHttpError, type LanKeyValue } from '../../src/modules/local/LocalHttpClient';
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
 		attachLocalTransport(device, client as any, hybridBinding('uuid-attach'));
 		attachLocalTransport(device, client as any, hybridBinding('uuid-attach'));
 		client.fail = true;
-		cacheStore.delete('rate/remainingDay');
+		rateLimiter.reset();
 		await device.updateData().catch(() => undefined);
 		assertEqual(client.calls.control, 1, 'triple attach → single LAN attempt per updateData');
 		assertEqual(cloudCalls.length, 1, 'triple attach → single cloud fallback');
@@ -163,7 +164,7 @@ async function main(): Promise<void> {
 		const client = new FakeLanClient();
 		attachLocalTransport(device, client as any, hybridBinding('uuid-budget'));
 		client.fail = true;
-		cacheStore.set('rate/remainingDay', 0);
+		rateLimiter.updateRateLimit({ limitDay: 200, remainingDay: 0 });
 		let threw = false;
 		try {
 			await device.updateData();
@@ -181,7 +182,7 @@ async function main(): Promise<void> {
 		}
 		assert(threw, 'refreshDevicePreferLan rejects when LAN down and quota exhausted');
 		assertEqual(cloudCalls.length, 0, 'refreshDevicePreferLan: no cloud GET when quota exhausted');
-		cacheStore.delete('rate/remainingDay');
+		rateLimiter.reset();
 	}
 
 	// --- #1 after a failed probe, LAN is not retried before probeInterval ---

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- API budget resets at local midnight and the minute window expires after 60 s: polling resumes and writes are no longer blocked after an exhausted quota
 - BRP069B4x: map `indoorUnit/name` (`_indoorUnitName`) and cover `indoorUnit/iconId` via audit-only EXTRA (complete static coverage)
 - LAN: the LAN poller no longer falls back to Onecta for unreachable hybrid devices; other cloud fallbacks are gated by the API budget and skipped until the next reprobe (`probeIntervalMinutes`)
 - LAN: transport attached once per device (no stacked wrappers / repeated timeouts and probes on cache hits)

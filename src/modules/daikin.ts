@@ -192,21 +192,7 @@ async function loadDaikinAPI() {
 
 	daikinClient.on('rate_limit_status', async (rateLimitStatus) => {
 		logger.debug(`[daikin.ts] => EVENT - Daikin Rate Limit Status - START`)
-		// Merge partial header updates (common when WebSocket is active: some HTTP responses omit minute headers)
-		if (rateLimitStatus.limitMinute !== undefined) {
-			await cache.set('rate/limitMinute', rateLimitStatus.limitMinute);
-		}
-		if (rateLimitStatus.remainingMinute !== undefined) {
-			await cache.set('rate/remainingMinute', rateLimitStatus.remainingMinute);
-		}
-		if (rateLimitStatus.limitDay !== undefined) {
-			await cache.set('rate/limitDay', rateLimitStatus.limitDay);
-		}
-		if (rateLimitStatus.remainingDay !== undefined) {
-			await cache.set('rate/remainingDay', rateLimitStatus.remainingDay);
-		}
-
-		// Update the rate limiter
+		// Update the rate limiter (merges partial header updates)
 		const {rateLimiter} = await import("./rateLimiter");
 		rateLimiter.updateRateLimit(rateLimitStatus);
 		
@@ -293,10 +279,6 @@ async function startDaikinAPI() {
 	
 	try {
 		logger.info("[daikin.ts] => Starting Daikin API");
-		
-		// Load rate limiting information from cache on startup
-		const {rateLimiter} = await import("./rateLimiter");
-		await rateLimiter.loadRateLimitFromCache();
 		
 		// Always initialize system bridge first, even if API is not connected
 		logger.info("[daikin.ts] => Initializing system bridge");

@@ -10,6 +10,7 @@ import type { DaikinCloudDevice } from "../daikin-cloud";
 import { INSTANCE_ID } from "./instanceId";
 import { getBudgetStatus, getSkippedRefreshCount, getDefaultDailyQuotaLimit, getConfiguredAuthMode } from "./requestBudget";
 import { isShuttingDown } from "./shutdown";
+import { rateLimiter } from "./rateLimiter";
 import { getModels } from "./gatewayFactory";
 
 /**
@@ -44,16 +45,11 @@ async function updateSystemBridge(rateLimitStatus?: any, devices?: DaikinCloudDe
 		systemBridge.rateLimitDay = rateLimitStatus.limitDay;
 		systemBridge.rateRemainingDay = rateLimitStatus.remainingDay;
 	} else {
-		const [limitMinute, remainingMinute, limitDay, remainingDay] = await Promise.all([
-			cache.get('rate/limitMinute'),
-			cache.get('rate/remainingMinute'),
-			cache.get('rate/limitDay'),
-			cache.get('rate/remainingDay')
-		]);
-		if (limitMinute !== undefined) systemBridge.rateLimitMinute = Number(limitMinute);
-		if (remainingMinute !== undefined) systemBridge.rateRemainingMinute = Number(remainingMinute);
-		if (limitDay !== undefined) systemBridge.rateLimitDay = Number(limitDay);
-		if (remainingDay !== undefined) systemBridge.rateRemainingDay = Number(remainingDay);
+		const status = rateLimiter.getCurrentStatus();
+		if (status.limitMinute !== undefined) systemBridge.rateLimitMinute = status.limitMinute;
+		if (status.remainingMinute !== undefined) systemBridge.rateRemainingMinute = status.remainingMinute;
+		if (status.limitDay !== undefined) systemBridge.rateLimitDay = status.limitDay;
+		if (status.remainingDay !== undefined) systemBridge.rateRemainingDay = status.remainingDay;
 	}
 
 	// Update authorization information
