@@ -7,5 +7,4 @@ declare function getPollingIntervalMultiplier(): Promise<number>;
 declare function getDefaultDailyQuotaLimit(): number;
 declare function incrementSkippedRefreshCount(): Promise<number>;
 declare function getSkippedRefreshCount(): Promise<number>;
-declare function getReservedDailyGets(): number;
-export { canRefresh, getBudgetStatus, getPollingIntervalMultiplier, getSkippedRefreshCount, incrementSkippedRefreshCount, getReservedDailyGets, getDefaultDailyQuotaLimit, getAuthMode as getConfiguredAuthMode, PRIORITY_REFRESH_REASONS, };
+export { canRefresh, getBudgetStatus, getPollingIntervalMultiplier, getSkippedRefreshCount, incrementSkippedRefreshCount, getDefaultDailyQuotaLimit, getAuthMode as getConfiguredAuthMode, PRIORITY_REFRESH_REASONS, };

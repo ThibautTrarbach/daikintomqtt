@@ -7,12 +7,12 @@ const homeassistant_1 = require("./homeassistant");
 const mqtt_1 = require("../mqtt");
 async function makeDefineFile(moduleClass, device) {
     try {
-        let id = moduleClass._device?.id;
+        const id = moduleClass._device?.id;
         if (!id) {
             logger.error(`[logics.ts] => Unable to retrieve device ID from moduleClass`);
             return;
         }
-        let data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_CMD, moduleClass);
+        const data = Reflect.getMetadata(decorator_1.PROPERTY_METADATA_CMD, moduleClass);
         if (!data) {
             logger.warn(`[logics.ts] => No metadata found for device ${id}`);
             return;
@@ -20,7 +20,7 @@ async function makeDefineFile(moduleClass, device) {
         if (config.integration?.jeedom) {
             try {
                 logger.debug(`[logics.ts] => Generating Jeedom configuration for device ${id}`);
-                let cmd = (0, jeedom_1.generateCMD)(data, moduleClass, device);
+                const cmd = (0, jeedom_1.generateCMD)(data, moduleClass, device);
                 await (0, mqtt_1.publishToMQTT)('jeedom/' + id, JSON.stringify(cmd));
                 logger.debug(`[logics.ts] => Jeedom configuration published successfully for device ${id}`);
             }

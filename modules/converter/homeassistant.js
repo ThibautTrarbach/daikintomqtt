@@ -44,7 +44,7 @@ function generateHADiscovery(data, modules, device) {
     discoveryConfigs["climate"] = { [deviceId]: climateConfig };
     Object.entries(data).forEach(entry => {
         try {
-            let [key, value] = entry;
+            const [key, value] = entry;
             const propertyMetadata = value;
             if (key === "_operationMode" ||
                 key === "_onOffMode" ||
@@ -91,11 +91,9 @@ function generateHADiscovery(data, modules, device) {
     return discoveryConfigs;
 }
 function generateClimateDiscovery(device, gatewayClass, deviceId, deviceName, serialNumber, modelInfo, firmwareVersion, stateTopic, commandTopic, metadata) {
-    let operationModeMeta;
     let hvacModes = ["off", "heat", "cool", "auto", "fan_only", "dry"];
     for (const [key, value] of Object.entries(metadata)) {
         if (key === "_operationMode" && value && value.values) {
-            operationModeMeta = value;
             const daikinModes = value.values;
             hvacModes = ["off", ...daikinModes.map(m => daikinModeToHA[m] || m)];
             break;

@@ -75,11 +75,11 @@ async function loadGlobalConfig() {
             if (e.stack) {
                 logger.debug(`[config.ts] => Stack trace: ${e.stack}`);
             }
-            throw new Error(`Unable to load configuration file: ${e.message}`);
+            throw new Error(`Unable to load configuration file: ${e.message}`, { cause: e });
         }
         else {
             logger.error(`[config.ts] => Unknown error loading configuration: ${JSON.stringify(e)}`);
-            throw new Error("Unknown error loading configuration");
+            throw new Error("Unknown error loading configuration", { cause: e });
         }
     }
 }

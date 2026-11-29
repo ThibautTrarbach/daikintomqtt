@@ -52,7 +52,7 @@ function buildExtendedMonoZoneCharacteristics(opts) {
         chars.push(...(0, catalog_1.fanClimatePack)(MP, { horizontal: opts.fanHorizontal, vertical: opts.fanVertical }));
     }
     chars.push(...(0, catalog_1.consumptionPack)(MP, ''));
-    chars.push((0, catalog_1.iconIdField)(MP, '_iconId'), (0, catalog_1.stateBool)(MP, 'isLockFunctionEnabled', 'Lock Function', { settable: true }), ...(0, catalog_1.demandControlPack)(MP));
+    chars.push((0, catalog_1.stateBool)(MP, 'isLockFunctionEnabled', 'Lock Function', { settable: true }), ...(0, catalog_1.demandControlPack)(MP));
     return chars;
 }
 function appendDeviceSpecificCharacteristics(device, chars) {
