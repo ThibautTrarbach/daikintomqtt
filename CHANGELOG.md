@@ -4,6 +4,12 @@ All notable changes to Daikin2MQTT will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.1] - 2026-11-29
+
+### Fixed
+
+- BRP069A78: map the read-only instantaneous power datapoints (W, 4-minute average) `domesticHotWaterTank/powerInputHeating{HeatPump,Backup,Booster}Avg4m` (`_…Tank`) and `indoorUnitHydro/powerInput{HeatingHeatPump,HeatingBackup,CoolingHeatPump}Avg4m` (`_…Hydro`) (complete static coverage)
+
 ## [2.2.0] - 2026-11-29
 
 ### Fixed

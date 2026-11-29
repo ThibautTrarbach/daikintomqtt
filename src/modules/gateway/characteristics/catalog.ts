@@ -593,6 +593,26 @@ function hydroAndUiInfoPack(managementPoint: string, labelPrefix: string): Chara
 	return chars;
 }
 
+/** Read-only instantaneous power leaves (W, 4-minute average), e.g. Altherma A78 tank / hydro. */
+function powerInputPack(
+	managementPoint: string,
+	labelPrefix: string,
+	keySuffix: string,
+	dataPoints: string[],
+): CharacteristicDefinition[] {
+	return dataPoints.map((dataPoint) => ({
+		propertyKey: `_${dataPoint}${keySuffix}`,
+		daikin: { managementPoint, dataPoint },
+		description: {
+			name: `${labelPrefix} ${dataPoint.replace(/^powerInput/, 'Power ').replace(/Avg4m$/, ' (4 min avg)').replace(/([a-z])([A-Z])/g, '$1 $2')}`,
+			settable: false,
+			type: typeEnum.numeric,
+			unite: 'W',
+			minMaxValue: { managementPoint, dataPoint },
+		},
+	}));
+}
+
 function zoneStatusPack(
 	managementPoint: string,
 	labelPrefix: string,
@@ -638,5 +658,6 @@ export {
 	auxiliaryUnitPack,
 	auxiliaryUnitInfoPack,
 	hydroAndUiInfoPack,
+	powerInputPack,
 	zoneStatusPack,
 };

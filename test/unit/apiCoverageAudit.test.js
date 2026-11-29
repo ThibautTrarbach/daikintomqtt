@@ -19,6 +19,7 @@ const {
 	auxiliaryUnitPack,
 	auxiliaryUnitInfoPack,
 	hydroAndUiInfoPack,
+	powerInputPack,
 	standardGatewayDeviceInfo,
 	multiZoneDeviceInfo,
 	dualZoneDeviceInfo,
@@ -320,6 +321,9 @@ function createA78MockDevice() {
 			operationMode: { value: 'heating', settable: true, values: ['heating'] },
 			powerfulMode: leaf('off', true),
 			isPowerfulModeActive: leaf('off'),
+			powerInputHeatingHeatPumpAvg4m: leaf(1200),
+			powerInputHeatingBackupAvg4m: leaf(0),
+			powerInputHeatingBoosterAvg4m: leaf(0),
 			setpointMode: leaf('fixed'),
 			sensoryData: {
 				'': {
@@ -350,6 +354,9 @@ function createA78MockDevice() {
 				values: ['noDemand', 'heating', 'cooling', 'dhw', 'heatingDHW', 'coolingDHW'],
 			},
 			emergencyMode: leaf('off'),
+			powerInputHeatingHeatPumpAvg4m: leaf(800),
+			powerInputHeatingBackupAvg4m: leaf(0),
+			powerInputCoolingHeatPumpAvg4m: leaf(0),
 		},
 		outdoorUnit: {
 			name: leaf('Outdoor', true),
@@ -568,10 +575,12 @@ function createA78GatewayMock(device) {
 		sensoryTemperature(TANK_MP, '/tankTemperature', `${tankPrefix} Tank Temperature`, '_tankTemperatureTank'),
 		stringField(TANK_MP, 'setpointMode', `${tankPrefix} Setpoint Mode`, { propertyKey: '_setpointModeTank' }),
 		temperatureControlDhw(TANK_MP, `${tankPrefix} Domestic Water Temperature`, '_domesticHotWaterTemperatureTank', { fixedHeatingPath: true }),
+		...powerInputPack(TANK_MP, tankPrefix, 'Tank', ['powerInputHeatingHeatPumpAvg4m', 'powerInputHeatingBackupAvg4m', 'powerInputHeatingBoosterAvg4m']),
 		...gatewayDiagnosticsPack(),
 	];
 	if ('indoorUnitHydro' in device.managementPoints) {
 		chars.push(...hydroAndUiInfoPack('indoorUnitHydro', 'Indoor Unit Hydro'));
+		chars.push(...powerInputPack('indoorUnitHydro', 'Indoor Unit Hydro', 'Hydro', ['powerInputHeatingHeatPumpAvg4m', 'powerInputHeatingBackupAvg4m', 'powerInputCoolingHeatPumpAvg4m']));
 	}
 	if ('userInterface' in device.managementPoints) {
 		chars.push(...hydroAndUiInfoPack('userInterface', 'User Interface'));

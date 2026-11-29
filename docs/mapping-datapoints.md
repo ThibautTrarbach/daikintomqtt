@@ -107,6 +107,7 @@ stateBool('gateway', 'ledEnabled', 'LED Enabled', {
 | `gatewayDiagnosticsPack()` | `gateway` | Diagnostics, LED, DST, region, name (IP/MAC/SSID/`iconId` → `_device` / EXTRA audit-only) |
 | `auxiliaryUnitPack('indoorUnit' \| 'outdoorUnit', label)` | units | Name, model, EEPROM, states; `iconId` → EXTRA audit-only (no MQTT) |
 | `hydroAndUiInfoPack(mp, label)` | `indoorUnitHydro` / `userInterface` | Altherma A78 hydro/UI identity + diagnostics |
+| `powerInputPack(mp, label, suffix, dataPoints)` | `domesticHotWaterTank` / `indoorUnitHydro` | Read-only `powerInput*Avg4m` (W) |
 | `demandControlPack('climateControl')` | climate | Power demand control |
 | `fanClimatePack('climateControl', opts)` | climate | Fan (mode-dependent) |
 | `consumptionPack(mp, prefix)` | climate / zone | kWh consumption |

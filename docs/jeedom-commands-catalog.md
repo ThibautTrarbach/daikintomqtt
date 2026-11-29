@@ -209,6 +209,7 @@ Packs conditionnels : gateway diagnostics, hydro/UI, outdoor ([§6](#6-packs-con
 | `_tankTemperatureTank` | numeric | — | — | — | Température ballon | °C |
 | `_setpointModeTank` | string | — | — | — | Mode consigne | RO |
 | `_domesticHotWaterTemperatureTank` | numeric | oui | `_Slider` | — | Consigne ECS | °C, path fixe `heating` |
+| `_powerInputHeating{HeatPump,Backup,Booster}Avg4mTank` | numeric | — | — | — | Puissance ECS PAC / appoint / booster (moy. 4 min) | W |
 
 ---
 
@@ -324,6 +325,7 @@ Préfixe `_aux` + suffixe dérivé du MP (`indoorUnitHydro` → `indoorUnitHydro
 | `_auxindoorUnitHydroEepromVersion` | string | — | EEPROM |
 | `_auxindoorUnitHydroDemandOperationMode` | string | — | Demande : `noDemand`, `heating`, `cooling`, `dhw`, `heatingDHW`, `coolingDHW` |
 | `_auxindoorUnitHydroEmergencyMode` | binary | — | Mode urgence hydro |
+| `_powerInput{HeatingHeatPump,HeatingBackup,CoolingHeatPump}Avg4mHydro` | numeric | — | Puissance hydro chauffage PAC / appoint / froid PAC (moy. 4 min, W) |
 | `_auxuserInterfaceModelInfo` … `_auxuserInterfaceMiconId` | string/numeric | — | Infos interface utilisateur (dateTime, firmware, miconId…) |
 
 ### 6.4 Consommation (`consumptionPack`)
