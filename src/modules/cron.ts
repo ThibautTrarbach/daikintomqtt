@@ -289,10 +289,6 @@ async function loadCron() {
 	}
 }
 
-function isPollingPaused(): boolean {
-	return pollingPaused;
-}
-
 function stopCronTasks(): void {
 	if (pollingTimer) {
 		clearTimeout(pollingTimer);
@@ -320,6 +316,5 @@ export {
 	getCurrentPollingInterval,
 	pausePolling,
 	resumePolling,
-	isPollingPaused,
 	stopCronTasks,
 }

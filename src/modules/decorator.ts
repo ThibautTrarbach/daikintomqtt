@@ -36,11 +36,3 @@ function defineMetadata(
 export function modulesDataDescription(metadata: ModulesDescriptionMetadata): PropertyDecorator {
 	return defineMetadata(PROPERTY_METADATA_CMD, metadata);
 }
-
-export function modulesDaikinAcces(metadata: ModulePropertyMetadata): PropertyDecorator {
-	return defineMetadata(PROPERTY_METADATA_DAIKIN, metadata);
-}
-
-export function modulesDaikinDevice(metadata: ModuleDeviceMetadata): PropertyDecorator {
-	return defineMetadata(PROPERTY_METADATA_DAIKIN_DEVICE, metadata);
-}

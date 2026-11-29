@@ -684,7 +684,6 @@ async function sendDevice(
 			const deviceId = dev.getId();
 			try {
 				// Use cache.set() instead of direct indexing
-				// TTL of 3 hours to match the device list cache
 				await cache.set(`device_${deviceId}`, dev);
 				
 				const gateway = getModels(dev);

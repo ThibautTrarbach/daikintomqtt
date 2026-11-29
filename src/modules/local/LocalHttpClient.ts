@@ -130,10 +130,6 @@ export class LocalHttpClient {
 		return this.get(ip, '/aircon/get_sensor_info');
 	}
 
-	async getModelInfo(ip: string): Promise<LanKeyValue> {
-		return this.get(ip, '/aircon/get_model_info');
-	}
-
 	/**
 	 * Write control state. All mandatory fields (pow, mode, stemp, shum, f_rate, f_dir) must be present.
 	 */
@@ -149,9 +145,5 @@ export class LocalHttpClient {
 			}
 		}
 		return this.get(ip, '/aircon/set_control_info', params);
-	}
-
-	async reboot(ip: string): Promise<LanKeyValue> {
-		return this.get(ip, '/common/reboot');
 	}
 }

@@ -16,8 +16,6 @@ const PRIORITY_REFRESH_REASONS = new Set([
 	'system_bridge_refresh_all',
 ]);
 
-const ENERGY_STATS_RESERVED = 1;
-
 function getAuthMode(): 'developer_portal' | 'mobile_app' {
 	return config.daikin?.authMode === AUTH_MODE_MOBILE_APP ? AUTH_MODE_MOBILE_APP : 'developer_portal';
 }
@@ -118,17 +116,12 @@ async function getSkippedRefreshCount(): Promise<number> {
 	return typeof current === 'number' ? current : 0;
 }
 
-function getReservedDailyGets(): number {
-	return ENERGY_STATS_RESERVED;
-}
-
 export {
 	canRefresh,
 	getBudgetStatus,
 	getPollingIntervalMultiplier,
 	getSkippedRefreshCount,
 	incrementSkippedRefreshCount,
-	getReservedDailyGets,
 	getDefaultDailyQuotaLimit,
 	getAuthMode as getConfiguredAuthMode,
 	PRIORITY_REFRESH_REASONS,

@@ -24,30 +24,17 @@ function startOfLocalDay(nowMs: number): number {
 	return new Date(nowMs).setHours(0, 0, 0, 0);
 }
 
-interface RetryQueueItem {
-	id: string;
-	operation: () => Promise<any>;
-	priority: number; // Higher = more priority
-	retryCount: number;
-	maxRetries: number;
-	lastAttempt: number;
-	error?: Error;
-}
-
 interface RetryConfig {
 	maxRetries?: number;
 	baseDelay?: number; // Base delay in ms
 	maxDelay?: number; // Maximum delay in ms
 	backoffMultiplier?: number; // Multiplier for exponential backoff
 	maxTotalDurationMs?: number; // Maximum total duration for retries
-	skipWaitWhenRateLimited?: boolean; // If true, do not wait when rate limited, fail fast
 	refreshMode?: boolean; // Special mode for refresh operations (3 tries every minute, no retry on daily limit)
 }
 
 class RateLimiter {
 	private rateLimitInfo: RateLimitInfo | null = null;
-	private retryQueue: RetryQueueItem[] = [];
-	private isProcessingQueue = false;
 	private defaultConfig: Required<RetryConfig> = {
 		maxRetries: 5,
 		baseDelay: 1000, // 1 second
@@ -55,7 +42,6 @@ class RateLimiter {
 		backoffMultiplier: 2,
 		// By default, an action is valid for at most 1 hour
 		maxTotalDurationMs: 60 * 60 * 1000,
-		skipWaitWhenRateLimited: false,
 		refreshMode: false
 	};
 
@@ -250,11 +236,6 @@ class RateLimiter {
 			try {
 				// Check if we can make the request
 				if (!this.canMakeRequest()) {
-					if (finalConfig.skipWaitWhenRateLimited) {
-						logger.warn(`[rateLimiter.ts] => Rate limit reached for ${operationId} and skipWaitWhenRateLimited is true, aborting without retry`);
-						throw new Error(`Rate limit reached for ${operationId}`);
-					}
-					
 					const waitTime = this.getWaitTime();
 					if (waitTime > 0) {
 						logger.info(`[rateLimiter.ts] => Rate limit reached for ${operationId}, waiting ${Math.round(waitTime / 1000)}s`);
@@ -375,64 +356,6 @@ class RateLimiter {
 	}
 
 	/**
-	 * Adds an operation to the retry queue
-	 */
-	async queueOperation(
-		operation: () => Promise<any>,
-		operationId: string,
-		priority: number = 0,
-		config: RetryConfig = {}
-	): Promise<void> {
-		const item: RetryQueueItem = {
-			id: operationId,
-			operation,
-			priority,
-			retryCount: 0,
-			maxRetries: config.maxRetries || this.defaultConfig.maxRetries,
-			lastAttempt: 0
-		};
-
-		this.retryQueue.push(item);
-		this.retryQueue.sort((a, b) => b.priority - a.priority); // Sort by descending priority
-
-		logger.debug(`[rateLimiter.ts] => Operation ${operationId} added to queue (priority: ${priority}, queue: ${this.retryQueue.length})`);
-
-		// Start queue processing if not already in progress
-		if (!this.isProcessingQueue) {
-			this.processQueue();
-		}
-	}
-
-	/**
-	 * Processes the retry queue
-	 */
-	private async processQueue(): Promise<void> {
-		if (this.isProcessingQueue) {
-			return;
-		}
-
-		this.isProcessingQueue = true;
-		logger.debug(`[rateLimiter.ts] => Starting queue processing (${this.retryQueue.length} operation(s))`);
-
-		while (this.retryQueue.length > 0) {
-			const item = this.retryQueue.shift();
-			if (!item) break;
-
-			try {
-				await this.executeWithRetry(item.operation, item.id, {
-					maxRetries: item.maxRetries
-				});
-				logger.debug(`[rateLimiter.ts] => Operation ${item.id} processed successfully from queue`);
-			} catch (error) {
-				logger.error(`[rateLimiter.ts] => Final failure of operation ${item.id} from queue: ${error instanceof Error ? error.message : String(error)}`);
-			}
-		}
-
-		this.isProcessingQueue = false;
-		logger.debug(`[rateLimiter.ts] => Queue processing finished`);
-	}
-
-	/**
 	 * Waits for a certain amount of time
 	 */
 	private wait(ms: number): Promise<void> {
@@ -440,19 +363,10 @@ class RateLimiter {
 	}
 
 	/**
-	 * Gets current rate limiting information
-	 */
-	getRateLimitInfo(): RateLimitInfo | null {
-		return this.rateLimitInfo;
-	}
-
-	/**
 	 * Resets the rate limiter
 	 */
 	reset(): void {
 		this.rateLimitInfo = null;
-		this.retryQueue = [];
-		this.isProcessingQueue = false;
 		logger.debug(`[rateLimiter.ts] => Rate limiter reset`);
 	}
 }
@@ -466,7 +380,6 @@ export {
 	RateLimitInfo,
 	RateLimitSnapshot,
 	startOfLocalDay,
-	RetryQueueItem,
 	RetryConfig
 };
 
