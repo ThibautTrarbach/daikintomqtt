@@ -16,13 +16,13 @@ import {disconnectMqttClient} from "./modules/mqttLifecycle";
 import {isShuttingDown, requestShutdown, setShutdownHandler} from "./modules/shutdown";
 import {handleAuthorizationTimeoutShutdown, handleInvalidGrantShutdown, isAuthorizationTimeout, isInvalidGrant} from "./modules/authFailure";
 import {cleanupLegacyNewConfigDir} from "./modules/paths";
-import {createCache} from "cache-manager";
+import {createMemoryCache} from "./modules/memoryCache";
 
 
 (async () => {
 	try {
 		// Initialize cache
-		global.cache = createCache();
+		global.cache = createMemoryCache();
 
 		// Configure data directory
 		global.datadir = process.env.STORE_DIR || process.cwd() + "/config";

@@ -35,6 +35,7 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 
 ### Modifié
 
+- Dépendance `cache-manager` retirée (cache mémoire interne)
 - Interne : `validateData` et `validateDataPath` fusionnées en une seule `validateAndSend` (aucun changement de comportement)
 - **Node.js ≥ 22.13 requis** (Node 20 en fin de vie ; 22.13 est le minimum de la chaîne d'outils ESLint 10)
 - Dépendances : retrait de `ts-morph`, `uuid`, `@types/ip`, `@types/validator`, `@types/node-cron` inutilisés (node-cron 4 embarque ses types) ; `reflect-metadata` déplacé dans `dependencies` (requis à l'exécution par les gateways) ; mises à jour `js-yaml` 5.5.0, `mqtt` 5.16.1, `ws` 8.23.0, `playwright` 1.65.1

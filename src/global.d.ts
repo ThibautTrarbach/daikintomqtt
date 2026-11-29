@@ -1,6 +1,6 @@
 import {MqttClient} from "mqtt/types/lib/client";
 import {Daikin2MQTT} from "./types";
-import type {MemoryCache} from "cache-manager/dist/stores";
+import type {MemoryCache} from "./modules/memoryCache";
 
 declare global {
 	var mqttClient: MqttClient;
