@@ -3,12 +3,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.LocalDeviceRegistry = void 0;
 exports.initLocalDeviceRegistry = initLocalDeviceRegistry;
 exports.getLocalDeviceRegistry = getLocalDeviceRegistry;
+const node_net_1 = require("node:net");
 const LanCompatibility_1 = require("./LanCompatibility");
 const LocalHttpClient_1 = require("./LocalHttpClient");
 class LocalDeviceRegistry {
     client;
     enabled;
     probeIntervalMs;
+    discovery;
+    discoveredIps = new Map();
+    lastDiscoveryAt;
     hybrid = new Map();
     localOnly = new Map();
     pendingLocalIps = [];
@@ -20,6 +24,7 @@ class LocalDeviceRegistry {
             timeoutMs: localConfig?.timeoutMs ?? 5000,
         });
         this.probeIntervalMs = (localConfig?.probeIntervalMinutes ?? 5) * 60 * 1000;
+        this.discovery = this.enabled && localConfig?.discovery === true;
         if (!this.enabled || !localConfig) {
             return;
         }
@@ -56,6 +61,24 @@ class LocalDeviceRegistry {
             const last = this.pendingAttemptAt.get(ip);
             return last === undefined || now - last >= this.probeIntervalMs;
         });
+    }
+    addPendingLocalIp(ip) {
+        if (!this.pendingLocalIps.includes(ip)) {
+            this.pendingLocalIps.push(ip);
+        }
+    }
+    takeDiscoveryTurn(now = Date.now()) {
+        if (!this.discovery || (this.lastDiscoveryAt !== undefined && now - this.lastDiscoveryAt < this.probeIntervalMs)) {
+            return false;
+        }
+        this.lastDiscoveryAt = now;
+        return true;
+    }
+    setDiscoveredIp(mac, ip) {
+        this.discoveredIps.set(mac, ip);
+    }
+    getDiscoveredIp(mac) {
+        return mac ? this.discoveredIps.get(mac) : undefined;
     }
     markPendingAttemptFailed(ip, now = Date.now()) {
         this.pendingAttemptAt.set(ip, now);
@@ -99,6 +122,10 @@ class LocalDeviceRegistry {
         }
         const ip = (cloudIp ?? '').trim();
         if (!ip) {
+            return null;
+        }
+        if (!(0, node_net_1.isIPv4)(ip)) {
+            logger.warn(`[LocalDeviceRegistry.ts] => Ignoring invalid cloud ipAddress "${ip}" for ${deviceId}: staying on cloud (use daikin.local.overrides to force an IP)`);
             return null;
         }
         if (!this.hybrid.has(deviceId)) {

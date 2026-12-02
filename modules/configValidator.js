@@ -82,6 +82,7 @@ const localSchema = zod_1.z.object({
     timeoutMs: optional([Number.isInteger, 'Must be an integer (milliseconds)'], [within(500, 30000), 'Must be between 500 and 30000 milliseconds']),
     probeIntervalMinutes: optional([Number.isInteger, 'Must be an integer (minutes)'], [within(1, 60), 'Must be between 1 and 60 minutes']),
     pollIntervalSeconds: optional([Number.isInteger, 'Must be an integer (seconds)'], [within(5, 300), 'Must be between 5 and 300 seconds']),
+    discovery: bool('Must be a boolean'),
     devices: zod_1.z.unknown().superRefine((devices, ctx) => {
         if (!Array.isArray(devices)) {
             ctx.addIssue({ code: 'custom', message: 'Must be an array of { ip: string }', input: devices });
@@ -131,8 +132,8 @@ const daikinSchema = zod_1.z.object({
     .pipe(zod_1.z.discriminatedUnion('authMode', [
     zod_1.z.object({ authMode: zod_1.z.literal('local'), ...daikinCommon }).superRefine((daikin, ctx) => {
         const devices = daikin.local?.devices;
-        if (!Array.isArray(devices) || devices.length === 0) {
-            ctx.addIssue({ code: 'custom', message: 'At least one local device IP is required when authMode is local', path: ['local', 'devices'], input: devices });
+        if ((!Array.isArray(devices) || devices.length === 0) && daikin.local?.discovery !== true) {
+            ctx.addIssue({ code: 'custom', message: 'At least one local device IP (or discovery: true) is required when authMode is local', path: ['local', 'devices'], input: devices });
         }
     }),
     zod_1.z.object({
