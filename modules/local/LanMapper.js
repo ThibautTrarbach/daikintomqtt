@@ -1,5 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.docAdvToCloud = docAdvToCloud;
+exports.supportedSpecialModes = supportedSpecialModes;
+exports.cloudWriteToSpecialMode = cloudWriteToSpecialMode;
+exports.docDemandToCloud = docDemandToCloud;
+exports.cloudWriteToDemandControl = cloudWriteToDemandControl;
+exports.applyDemandControlToManagementPoints = applyDemandControlToManagementPoints;
+exports.buildElectricalConsumption = buildElectricalConsumption;
+exports.applyElectricalToManagementPoints = applyElectricalToManagementPoints;
 exports.docModeToCloud = docModeToCloud;
 exports.cloudModeToDoc = cloudModeToDoc;
 exports.docPowToCloud = docPowToCloud;
@@ -28,6 +36,125 @@ const CLOUD_MODE_TO_DOC = {
     heating: '4',
     fanOnly: '6',
 };
+const ADV_CODES = { powerfulMode: '2', econoMode: '12', streamerMode: '13' };
+const SPECIAL_MODES = Object.keys(ADV_CODES);
+function docAdvToCloud(adv) {
+    const active = new Set((adv ?? '').split('/'));
+    return {
+        powerfulMode: active.has(ADV_CODES.powerfulMode) ? 'on' : 'off',
+        econoMode: active.has(ADV_CODES.econoMode) ? 'on' : 'off',
+        streamerMode: active.has(ADV_CODES.streamerMode) ? 'on' : 'off',
+    };
+}
+function supportedSpecialModes(caps = {}) {
+    const mask = Number(caps.en_spmode);
+    if (caps.en_spmode === undefined || caps.en_spmode === '' || !Number.isInteger(mask)) {
+        return ['powerfulMode'];
+    }
+    return SPECIAL_MODES.filter((_, bit) => mask & (1 << bit));
+}
+function cloudWriteToSpecialMode(write) {
+    if (write.managementPoint !== 'climateControl' || !SPECIAL_MODES.includes(write.dataPoint)) {
+        return null;
+    }
+    const on = write.value === 'on' || write.value === true ? '1' : '0';
+    if (write.dataPoint === 'streamerMode') {
+        return { en_streamer: on };
+    }
+    return { spmode_kind: write.dataPoint === 'powerfulMode' ? '1' : '2', set_spmode: on };
+}
+const DEMAND_MODE_TO_CLOUD = { '0': 'fixed', '1': 'scheduled', '2': 'auto' };
+function docDemandToCloud(raw) {
+    return {
+        currentMode: raw.en_demand === '1' ? DEMAND_MODE_TO_CLOUD[raw.mode] ?? 'fixed' : 'off',
+        fixed: parseOptionalNumber(raw.max_pow),
+    };
+}
+function toMaxPow(n) {
+    return String(Math.min(100, Math.max(40, Math.round(n / 5) * 5)));
+}
+function cloudWriteToDemandControl(current, dataPointPath, value) {
+    const currentPow = parseOptionalNumber(current.max_pow) ?? 100;
+    if (dataPointPath?.includes('modes/fixed')) {
+        const n = typeof value === 'number' ? value : Number(value);
+        return Number.isFinite(n) ? { en_demand: '1', type: '1', mode: '0', max_pow: toMaxPow(n) } : null;
+    }
+    if (dataPointPath?.includes('currentMode')) {
+        if (value === 'off') {
+            return { en_demand: '0' };
+        }
+        if (value === 'auto' || value === 'fixed') {
+            return { en_demand: '1', type: '1', mode: value === 'auto' ? '2' : '0', max_pow: toMaxPow(currentPow) };
+        }
+    }
+    return null;
+}
+function applyDemandControlToManagementPoints(managementPoints, raw) {
+    const dc = managementPoints.climateControl?.demandControl;
+    if (!dc) {
+        return;
+    }
+    const { currentMode, fixed } = docDemandToCloud(raw);
+    if (dc['/currentMode']) {
+        dc['/currentMode'].value = currentMode;
+    }
+    if (dc['/modes/fixed'] && fixed !== null) {
+        dc['/modes/fixed'].value = fixed;
+    }
+}
+const round1 = (n) => Math.round(n * 10) / 10;
+function tenthsKwh(list, expected) {
+    const values = (list ?? '').split('/').map(Number);
+    if (values.length < expected || !values.every(Number.isFinite)) {
+        return null;
+    }
+    return values.slice(0, expected).map((v) => round1(v / 10));
+}
+function twoHourSlots(hourly) {
+    return Array.from({ length: 12 }, (_, i) => round1(hourly[2 * i] + hourly[2 * i + 1]));
+}
+function weekToCloud(days, sDayw) {
+    const today = (sDayw + 6) % 7;
+    const w = new Array(14).fill(0);
+    for (let k = 0; k <= today; k++) {
+        w[7 + k] = days[today - k];
+    }
+    for (let k = 0; k < 7; k++) {
+        w[k] = days[today + 7 - k];
+    }
+    return w;
+}
+function buildElectricalConsumption(raw, previous) {
+    const series = (kind, prev) => {
+        const out = { ...prev };
+        const yesterday = tenthsKwh(raw.day?.[`prev_1day_${kind}`], 24);
+        const today = tenthsKwh(raw.day?.[`curr_day_${kind}`], 24);
+        if (yesterday && today) {
+            out.d = [...twoHourSlots(yesterday), ...twoHourSlots(today)];
+        }
+        const week = tenthsKwh(raw.week?.[`week_${kind}`], 14);
+        const sDayw = Number(raw.week?.s_dayw);
+        if (week && Number.isInteger(sDayw) && sDayw >= 0 && sDayw <= 6) {
+            out.w = weekToCloud(week, sDayw);
+        }
+        const lastYear = tenthsKwh(raw.year?.[`prev_year_${kind}`], 12);
+        const thisYear = tenthsKwh(raw.year?.[`curr_year_${kind}`], 12);
+        if (lastYear && thisYear) {
+            out.m = [...lastYear, ...thisYear];
+        }
+        return out;
+    };
+    const heating = series('heat', previous?.heating);
+    const cooling = series('cool', previous?.cooling);
+    const empty = (s) => !s.d && !s.w && !s.m;
+    return empty(heating) && empty(cooling) ? null : { unit: 'kWh', heating, cooling };
+}
+function applyElectricalToManagementPoints(managementPoints, electrical) {
+    const cc = managementPoints.climateControl;
+    if (cc) {
+        cc.consumptionData = { ...(cc.consumptionData ?? {}), '/electrical': electrical };
+    }
+}
 function parseOptionalNumber(raw) {
     if (raw === undefined || raw === '' || raw === '-' || raw === '--' || raw === 'M') {
         return null;
@@ -113,6 +240,7 @@ function mapLanToClimateState(control, sensor = {}) {
         roomTemperature: parseOptionalNumber(sensor.htemp),
         outdoorTemperature: parseOptionalNumber(sensor.otemp),
         roomHumidity: parseOptionalNumber(sensor.hhum),
+        ...docAdvToCloud(control.adv),
         rawControl: { ...control },
     };
 }
@@ -248,6 +376,15 @@ function buildLanDeviceDescription(opts) {
     const stemp = opts.climate.targetTemperature ?? 20;
     const fanMode = opts.climate.fanMode;
     const fanFixed = opts.climate.fanFixed ?? 3;
+    const sFdir = Number(opts.caps?.s_fdir ?? '3');
+    const swingMask = Number.isInteger(sFdir) && sFdir >= 0 && sFdir <= 3 ? sFdir : 3;
+    const fanDirection = {};
+    if (swingMask & 2) {
+        fanDirection.horizontal = { currentMode: leaf(opts.climate.swingHorizontal, true, { values: ['stop', 'swing'] }) };
+    }
+    if (swingMask & 1) {
+        fanDirection.vertical = { currentMode: leaf(opts.climate.swingVertical, true, { values: ['stop', 'swing'] }) };
+    }
     const buildFanForMode = () => ({
         fanSpeed: {
             currentMode: leaf(fanMode, true, { values: FAN_MODES }),
@@ -255,10 +392,7 @@ function buildLanDeviceDescription(opts) {
                 fixed: leaf(fanFixed, true, { minValue: 1, maxValue: 5, stepValue: 1 }),
             },
         },
-        fanDirection: {
-            horizontal: { currentMode: leaf(opts.climate.swingHorizontal, true, { values: ['stop', 'swing'] }) },
-            vertical: { currentMode: leaf(opts.climate.swingVertical, true, { values: ['stop', 'swing'] }) },
-        },
+        ...(swingMask ? { fanDirection } : {}),
     });
     const fanOperationModes = {};
     const tempOperationModes = {};
@@ -295,7 +429,23 @@ function buildLanDeviceDescription(opts) {
                 isInModeConflict: leaf('off'),
                 isInWarningState: leaf('off'),
                 isInCautionState: leaf('off'),
-                powerfulMode: leaf('off', true),
+                ...Object.fromEntries(supportedSpecialModes(opts.caps).map((dp) => [dp, leaf(opts.climate[dp], true)])),
+                ...(supportedSpecialModes(opts.caps).includes('powerfulMode')
+                    ? { isPowerfulModeActive: leaf(opts.climate.powerfulMode) }
+                    : {}),
+                ...(opts.demand
+                    ? {
+                        demandControl: {
+                            value: {
+                                currentMode: leaf(docDemandToCloud(opts.demand).currentMode, true, { values: ['off', 'auto', 'fixed'] }),
+                                modes: {
+                                    fixed: leaf(docDemandToCloud(opts.demand).fixed ?? 100, true, { minValue: 40, maxValue: 100, stepValue: 5 }),
+                                },
+                            },
+                        },
+                    }
+                    : {}),
+                ...(opts.electrical ? { consumptionData: { value: { electrical: opts.electrical } } } : {}),
                 sensoryData: {
                     value: buildSensoryLeaves(opts.climate),
                 },
@@ -344,6 +494,14 @@ function applyClimateStateToManagementPoints(managementPoints, climate) {
     const hPath = `/operationModes/${mode}/fanDirection/horizontal/currentMode`;
     if (cc.fanControl?.[hPath]) {
         cc.fanControl[hPath].value = climate.swingHorizontal;
+    }
+    for (const dp of SPECIAL_MODES) {
+        if (cc[dp]) {
+            cc[dp].value = climate[dp];
+        }
+    }
+    if (cc.isPowerfulModeActive) {
+        cc.isPowerfulModeActive.value = climate.powerfulMode;
     }
     if (cc.sensoryData) {
         if (cc.sensoryData['/roomTemperature'] && climate.roomTemperature !== null) {
