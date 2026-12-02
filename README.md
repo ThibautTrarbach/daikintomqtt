@@ -64,7 +64,7 @@ By default Daikin2MQTT expects its configuration in the `config` directory locat
   - **Developer Portal**: `clientID`, `clientSecret`, `clientURL`, `clientPort`
   - **Mobile App**: `email`, `password` (Onecta account), `enableWebSocket` (default `true`)
   - `httpTransport`: `node` (default) or `curl` (WAF workaround)
-  - `local` (optional LAN control for Online Controller modules BRP069A42/A43/B41):
+  - `local` (optional LAN control for Online Controller modules BRP069A41–A44, BRP069B41/B42/B45, BRP084A42):
     - `enabled` (default `false`): prefer LAN when reachable, else Onecta cloud
     - `timeoutMs` (default `5000`): LAN HTTP timeout
     - `probeIntervalMinutes` (default `5`): re-probe after LAN failure (hybrid)
@@ -177,6 +177,14 @@ npm run build
 ## Contributing / AI agents
 
 For maintainers and AI coding agents, start with [AGENTS.md](AGENTS.md). It links to architecture docs, workflow guides (new model, MQTT contract, config, testing, release, API quota), and Cursor rules in `.cursor/rules/`.
+
+## Credits
+
+This project is inspired by:
+
+- [mp-consulting/homebridge-daikin-cloud](https://github.com/mp-consulting/homebridge-daikin-cloud): Onecta cloud optimizations (Mobile App auth, WebSocket push, request queue, adaptive polling)
+- [Apollon77/daikin-controller-cloud](https://github.com/Apollon77/daikin-controller-cloud): Onecta cloud client (`src/daikin-cloud` is a fork of it)
+- [Apollon77/daikin-controller](https://github.com/Apollon77/daikin-controller): Online Controller LAN API (compatible adapters, HTTP headers, special modes, demand control, energy, UDP discovery)
 
 ## Changelog
 

@@ -4,6 +4,28 @@ Toutes les modifications notables de Daikin2MQTT seront documentées dans ce fic
 
 Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [2.3.0] - 2026-12-02
+
+### Corrigé
+
+- LAN : les requêtes n'utilisent plus `fetch()`, dont les en-têtes imposés `user-agent: node` / `sec-fetch-mode` provoquaient un `HTTP 403` sur certains modules (BRP069A42, mode local qui ne démarrait jamais) ; `node:http` avec les en-têtes de l'application Daikin officielle et une connexion par requête, comme daikin-controller et DaikinOnlineCtrl
+- LAN : le mode hybride reconnaît les noms de famille renvoyés par Onecta (`BRP069A4x`, `BRP069B4x`) ; auparavant le LAN n'était utilisé qu'avec une entrée `overrides` manuelle
+
+### Ajouté
+
+- LAN : adaptateurs compatibles étendus à la liste de daikin-controller : `BRP069A41`, `A44`, `BRP069B42`, `B45`, `BRP084A42` (en plus de `A42`/`A43`/`B41`)
+- LAN : modes Powerful / Econo / Streamer lus depuis `adv` et écrits avec `/aircon/set_special_mode` (avant : cloud uniquement) ; un module qui refuse bascule sur le cloud pour un appareil hybride
+- LAN : limitation de puissance (demand control, `off` / `auto` / `fixed` 40–100 %) via `get/set_demand_control` quand l'unité l'annonce (`dmnd=1`)
+- LAN : consommation électrique depuis `get_day/week/year_power_ex`, convertie au format Onecta `consumptionData` (mêmes clés `_heating/coolingConsumption*`) ; l'horloge des modules non reliés au cloud est réglée depuis l'hôte si besoin (`notify_date_time`)
+- LAN : découverte UDP optionnelle `daikin.local.discovery` (port 30050) : en mode local, ajoute les modules trouvés et suit leurs changements d'IP (`devices` peut alors être vide) ; en hybride, retrouve l'IP des appareils cloud par MAC
+- Les appareils local-only utilisent désormais le gateway `BRP069B4x` (le plus complet) et n'exposent que ce que l'unité annonce (`en_spmode`, `dmnd`, `s_fdir`) ; les états warning/caution toujours à `off` de l'ancien mapping A4x disparaissent
+- Local-only : les commandes de balayage suivent les capacités de l'unité (`s_fdir` de `/aircon/get_model_info`) ; une unité sans balayage horizontal ne l'expose plus
+
+### Sécurité
+
+- LAN : les réponses de plus de 64 Ko sont coupées (un vrai module répond en moins de 1 Ko) ; une machine malveillante à l'IP du module ne peut plus saturer la mémoire du daemon
+- LAN (hybride) : l'`ipAddress` renvoyée par Onecta doit être une IPv4 simple (même règle que `devices` / `overrides`) ; sinon l'appareil reste en cloud et un avertissement est journalisé
+
 ## [2.2.1] - 2026-11-29
 
 ### Corrigé

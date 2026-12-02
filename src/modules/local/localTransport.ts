@@ -11,17 +11,31 @@ import { enqueueWriteForDevice } from '../writeQueue';
 import {
 	applyClimateStateToManagementPoints,
 	applyCloudWriteToLanControl,
+	applyDemandControlToManagementPoints,
+	applyElectricalToManagementPoints,
+	buildElectricalConsumption,
 	buildLanDeviceDescription,
+	cloudWriteToDemandControl,
+	cloudWriteToSpecialMode,
 	mapLanToClimateState,
+	type LanEnergyRaw,
 } from './LanMapper';
 import type { LocalBinding, LocalDeviceRegistry } from './LocalDeviceRegistry';
 import { LocalHttpClient, LocalHttpError, type LanKeyValue } from './LocalHttpClient';
 import { isLanCompatibleModel } from './LanCompatibility';
+import { discoverLanModules, type DiscoveredModule } from './discovery';
 
 const META_KEY = '__daikinLocalMeta';
 const TRANSPORT_KEY = '__daikinLocalTransport';
 const DEFAULT_PROBE_INTERVAL_MS = 5 * 60 * 1000;
 const CLOUD_FALLBACK_REASON = 'lan_fallback';
+/** Energy counters move slowly: read them at most every 10 min to spare the module. */
+const ENERGY_REFRESH_MS = 10 * 60 * 1000;
+/**
+ * LAN cannot tell the adapter model: local-only devices use the B4x gateway, the superset
+ * (horizontal swing, econo, streamer). Only datapoints the unit reports get a value, hence a Jeedom command.
+ */
+const LOCAL_ONLY_GATEWAY_MODEL = 'BRP069B4x';
 
 export interface DeviceLocalMeta {
 	accessMode: DeviceAccessMode;
@@ -30,9 +44,27 @@ export interface DeviceLocalMeta {
 	/** raw control snapshot from the last LAN read/write */
 	lastControl?: LanKeyValue;
 	localOnly: boolean;
+	/** get_model_info capabilities (`dmnd`, `elec`, `s_fdir`, `en_spmode`), read once */
+	caps?: LanKeyValue;
+	energyRefreshedAt?: number;
+	/** clock check (get_datetime) already attempted for energy counters */
+	clockChecked?: boolean;
 }
 
-type LanTransportClient = Pick<LocalHttpClient, 'getControlInfo' | 'getSensorInfo' | 'setControlInfo'>;
+type LanTransportClient = Pick<
+	LocalHttpClient,
+	| 'getControlInfo'
+	| 'getSensorInfo'
+	| 'setControlInfo'
+	| 'getModelInfo'
+	| 'setSpecialMode'
+	| 'getDemandControl'
+	| 'setDemandControl'
+	| 'getDayPowerEx'
+	| 'getWeekPowerEx'
+	| 'getYearPowerEx'
+	| 'syncClockIfUnset'
+>;
 
 /** Per-device LAN transport state; originals are the true cloud methods (never a previous wrapper). */
 interface LocalTransportState {
@@ -89,6 +121,34 @@ function isUnreachableError(err: unknown): boolean {
 	return !(err instanceof LocalHttpError) || err.causeError !== undefined;
 }
 
+/** Optional LAN read: undefined on any failure (unsupported endpoint, ret≠OK, timeout). */
+async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
+	try {
+		return await read();
+	} catch {
+		return undefined;
+	}
+}
+
+/** Energy counters; when all fail, set the module clock once (home-only modules) and retry. */
+async function readEnergy(client: LanTransportClient, ip: string, flags: { clockChecked?: boolean }): Promise<LanEnergyRaw> {
+	const read = async (): Promise<LanEnergyRaw> => ({
+		day: await optional(() => client.getDayPowerEx(ip)),
+		week: await optional(() => client.getWeekPowerEx(ip)),
+		year: await optional(() => client.getYearPowerEx(ip)),
+	});
+	const raw = await read();
+	if (raw.day || raw.week || raw.year || flags.clockChecked) {
+		return raw;
+	}
+	flags.clockChecked = true;
+	if (await optional(() => client.syncClockIfUnset(ip))) {
+		logger.info(`[localTransport.ts] => Module clock was not set @ ${ip}: set from host (needed for energy counters)`);
+		return read();
+	}
+	return raw;
+}
+
 function recordProbe(state: LocalTransportState, ok: boolean): void {
 	state.binding.lastProbeOk = ok;
 	state.binding.lastProbeAt = Date.now();
@@ -126,23 +186,30 @@ export async function createLocalOnlyDevice(
 	} catch {
 		// optional
 	}
+	// Capabilities and optional features: older firmwares miss some endpoints → feature not exposed
+	const caps = (await optional(() => client.getModelInfo(ip))) ?? {};
+	const demand = caps.dmnd === '1' ? await optional(() => client.getDemandControl(ip)) : undefined;
+	const energyFlags: { clockChecked?: boolean } = {};
+	const electrical = caps.elec === '0' ? null : buildElectricalConsumption(await readEnergy(client, ip, energyFlags));
 
 	const mac = formatMacForId(basic.mac ?? '');
 	if (!mac) {
 		throw new Error(`LAN device at ${ip} did not return a MAC address`);
 	}
 	const deviceId = `local-${mac}`;
-	const modelInfo = basic.model ?? basic.ver ?? 'BRP069A42';
 	const name = basic.name ? decodeUriComponentSafe(basic.name) : `Daikin ${ip}`;
 	const climate = mapLanToClimateState(control, sensor);
 	const desc = buildLanDeviceDescription({
 		deviceId,
 		name,
-		modelInfo: isLanCompatibleModel(modelInfo) ? modelInfo : 'BRP069A42',
+		modelInfo: LOCAL_ONLY_GATEWAY_MODEL,
 		macAddress: basic.mac,
 		ipAddress: ip,
 		firmwareVersion: basic.ver,
 		climate,
+		caps,
+		demand,
+		electrical,
 	});
 
 	const device = new DaikinCloudDevice(desc, cloudStub as any);
@@ -152,6 +219,9 @@ export async function createLocalOnlyDevice(
 		ip,
 		lastControl: control,
 		localOnly: true,
+		caps,
+		energyRefreshedAt: Date.now(),
+		clockChecked: energyFlags.clockChecked,
 	});
 	const binding: LocalBinding = {
 		ip,
@@ -194,6 +264,7 @@ export async function updateDeviceFromLan(device: DaikinCloudDevice): Promise<vo
 		}
 		const climate = mapLanToClimateState(control, sensor);
 		applyClimateStateToManagementPoints(device.managementPoints, climate);
+		await refreshOptionalLanData(device, state.client, ip, meta);
 		meta.lastControl = control;
 		meta.controlPath = 'local';
 		recordProbe(state, true);
@@ -202,6 +273,32 @@ export async function updateDeviceFromLan(device: DaikinCloudDevice): Promise<vo
 		recordProbe(state, false);
 		meta.controlPath = meta.localOnly ? 'local' : 'degraded_cloud';
 		throw err;
+	}
+}
+
+/** Demand control (each poll, when advertised) and energy counters (every ENERGY_REFRESH_MS). Never throws. */
+async function refreshOptionalLanData(
+	device: DaikinCloudDevice,
+	client: LanTransportClient,
+	ip: string,
+	meta: DeviceLocalMeta,
+): Promise<void> {
+	if (meta.caps === undefined) {
+		meta.caps = (await optional(() => client.getModelInfo(ip))) ?? {};
+	}
+	if (meta.caps.dmnd === '1') {
+		const demand = await optional(() => client.getDemandControl(ip));
+		if (demand) {
+			applyDemandControlToManagementPoints(device.managementPoints, demand);
+		}
+	}
+	if (meta.caps.elec !== '0' && Date.now() - (meta.energyRefreshedAt ?? 0) >= ENERGY_REFRESH_MS) {
+		meta.energyRefreshedAt = Date.now();
+		const previous = device.managementPoints.climateControl?.consumptionData?.['/electrical'];
+		const electrical = buildElectricalConsumption(await readEnergy(client, ip, meta), previous);
+		if (electrical) {
+			applyElectricalToManagementPoints(device.managementPoints, electrical);
+		}
 	}
 }
 
@@ -317,6 +414,26 @@ export function attachLocalTransport(
 		try {
 			// Serialized with other writes of this device; read-modify-write on fresh control info
 			outcome = await enqueueWriteForDevice(device.getId(), async () => {
+				const special = cloudWriteToSpecialMode({ managementPoint, dataPoint, value: val });
+				if (special) {
+					const res = await state.client.setSpecialMode(ip, special);
+					if (res.adv !== undefined && current!.lastControl) {
+						current!.lastControl = { ...current!.lastControl, adv: res.adv };
+					}
+					current!.controlPath = 'local';
+					recordProbe(state, true);
+					return 'written' as const;
+				}
+				if (managementPoint === 'climateControl' && dataPoint === 'demandControl') {
+					const demand = cloudWriteToDemandControl(await state.client.getDemandControl(ip), path, val);
+					if (!demand) {
+						return 'unmappable' as const;
+					}
+					await state.client.setDemandControl(ip, demand);
+					current!.controlPath = 'local';
+					recordProbe(state, true);
+					return 'written' as const;
+				}
 				const control = await state.client.getControlInfo(ip);
 				const next = applyCloudWriteToLanControl(control, {
 					managementPoint,
@@ -395,6 +512,11 @@ export async function attachLocalToCloudDevices(
 		const cloudIp =
 			device.getData('gateway', 'ipAddress', undefined)?.value ??
 			device.getData('0', 'ipAddress', undefined)?.value;
+		const gatewayMac =
+			device.getData('gateway', 'macAddress', undefined)?.value ??
+			device.getData('0', 'macAddress', undefined)?.value;
+		// Discovery (seen on the LAN now) beats the cloud-reported IP; overrides still win
+		const discoveredIp = registry.getDiscoveredIp(gatewayMac != null ? formatMacForId(String(gatewayMac)) : null);
 
 		const hasOverride = registry.hasOverride(id);
 		const modelOk = isLanCompatibleModel(model);
@@ -410,7 +532,7 @@ export async function attachLocalToCloudDevices(
 
 		const ip = hasOverride
 			? registry.getHybridBinding(id)!.ip
-			: registry.resolveHybridIp(id, model, cloudIp != null ? String(cloudIp) : null);
+			: discoveredIp ?? registry.resolveHybridIp(id, model, cloudIp != null ? String(cloudIp) : null);
 		if (!ip) {
 			setDeviceLocalMeta(device, {
 				accessMode: 'cloud',
@@ -450,6 +572,45 @@ export async function attachLocalToCloudDevices(
  * Create devices for configured local-only IPs that are due for an attempt.
  * Unreachable IPs stay pending and are retried after probeIntervalMs.
  */
+/**
+ * UDP discovery, at most every probeIntervalMs (daikin.local.discovery). Records MAC → IP for hybrid
+ * matching, follows IP changes of local-only devices and, in local mode only, queues unknown modules
+ * as local-only devices (created by loadLocalOnlyDevices).
+ */
+export async function runLanDiscoveryIfDue(
+	registry: LocalDeviceRegistry,
+	addUnknownModules: boolean,
+	discover: () => Promise<DiscoveredModule[]> = () => discoverLanModules(),
+): Promise<void> {
+	if (!registry.takeDiscoveryTurn()) {
+		return;
+	}
+	const found = await discover();
+	logger.info(`[localTransport.ts] => LAN discovery: ${found.length} module(s) found`);
+	for (const module of found) {
+		const mac = formatMacForId(module.mac);
+		if (!mac) {
+			continue;
+		}
+		registry.setDiscoveredIp(mac, module.ip);
+		const deviceId = `local-${mac}`;
+		const device = registry.getLocalOnlyDeviceObjects().find((d) => d.getId() === deviceId);
+		if (device) {
+			const binding = registry.getBinding(deviceId);
+			const meta = getDeviceLocalMeta(device);
+			if (binding && binding.ip !== module.ip) {
+				logger.info(`[localTransport.ts] => ${deviceId} moved ${binding.ip} → ${module.ip} (discovery)`);
+				binding.ip = module.ip;
+				if (meta) {
+					meta.ip = module.ip;
+				}
+			}
+		} else if (addUnknownModules) {
+			registry.addPendingLocalIp(module.ip);
+		}
+	}
+}
+
 export async function loadLocalOnlyDevices(registry: LocalDeviceRegistry): Promise<DaikinCloudDevice[]> {
 	if (!registry.enabled) {
 		return [];

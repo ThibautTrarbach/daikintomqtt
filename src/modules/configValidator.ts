@@ -135,6 +135,7 @@ const localSchema = z.object({
 		[Number.isInteger, 'Must be an integer (seconds)'],
 		[within(5, 300), 'Must be between 5 and 300 seconds'],
 	),
+	discovery: bool('Must be a boolean'),
 	devices: z.unknown().superRefine((devices, ctx) => {
 		if (!Array.isArray(devices)) {
 			ctx.addIssue({code: 'custom', message: 'Must be an array of { ip: string }', input: devices});
@@ -187,8 +188,8 @@ const daikinSchema = z.object({
 	.pipe(z.discriminatedUnion('authMode', [
 		z.object({authMode: z.literal('local'), ...daikinCommon}).superRefine((daikin, ctx) => {
 			const devices = daikin.local?.devices;
-			if (!Array.isArray(devices) || devices.length === 0) {
-				ctx.addIssue({code: 'custom', message: 'At least one local device IP is required when authMode is local', path: ['local', 'devices'], input: devices});
+			if ((!Array.isArray(devices) || devices.length === 0) && daikin.local?.discovery !== true) {
+				ctx.addIssue({code: 'custom', message: 'At least one local device IP (or discovery: true) is required when authMode is local', path: ['local', 'devices'], input: devices});
 			}
 		}),
 		z.object({

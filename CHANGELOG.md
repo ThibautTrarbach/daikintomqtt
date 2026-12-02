@@ -4,6 +4,28 @@ All notable changes to Daikin2MQTT will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-02
+
+### Fixed
+
+- LAN: requests no longer use `fetch()`, whose forced `user-agent: node` / `sec-fetch-mode` headers got `HTTP 403` from some modules (BRP069A42, local mode never started); `node:http` with the official Daikin app headers and one socket per request, as daikin-controller and DaikinOnlineCtrl do
+- LAN: hybrid mode now recognises the family names reported by Onecta (`BRP069A4x`, `BRP069B4x`); before, LAN was only used with a manual `overrides` entry
+
+### Added
+
+- LAN: compatible adapters extended to the daikin-controller list: `BRP069A41`, `A44`, `BRP069B42`, `B45`, `BRP084A42` (in addition to `A42`/`A43`/`B41`)
+- LAN: Powerful / Econo / Streamer read from `adv` and written with `/aircon/set_special_mode` (before: cloud only); a module that refuses it falls back to cloud on hybrid devices
+- LAN: demand control (power limit, `off` / `auto` / `fixed` 40–100 %) via `get/set_demand_control` when the unit advertises it (`dmnd=1`)
+- LAN: energy consumption from `get_day/week/year_power_ex`, converted to the Onecta `consumptionData` shape (same `_heating/coolingConsumption*` keys); the clock of modules not linked to the cloud is set from the host when needed (`notify_date_time`)
+- LAN: optional UDP discovery `daikin.local.discovery` (port 30050): local mode adds found modules and follows their IP changes (`devices` may then be empty); hybrid resolves cloud device IPs by MAC
+- Local-only devices now use the `BRP069B4x` gateway (superset) and only expose what the unit reports (`en_spmode`, `dmnd`, `s_fdir`); the always-`off` warning/caution states of the former A4x mapping are gone
+- Local-only: swing commands follow the unit capabilities (`s_fdir` from `/aircon/get_model_info`); a unit without horizontal swing no longer exposes it
+
+### Security
+
+- LAN: responses larger than 64 KB are cut off (a real module answers < 1 KB), so a rogue host at the module IP cannot fill the daemon memory
+- LAN (hybrid): the `ipAddress` reported by Onecta must be a plain IPv4 (same rule as `devices` / `overrides`); otherwise the device stays on cloud and a warning is logged
+
 ## [2.2.1] - 2026-11-29
 
 ### Fixed
