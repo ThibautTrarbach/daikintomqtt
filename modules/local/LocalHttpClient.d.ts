@@ -18,5 +18,13 @@ export declare class LocalHttpClient {
     getBasicInfo(ip: string): Promise<LanKeyValue>;
     getControlInfo(ip: string): Promise<LanKeyValue>;
     getSensorInfo(ip: string): Promise<LanKeyValue>;
+    getModelInfo(ip: string): Promise<LanKeyValue>;
+    setSpecialMode(ip: string, params: LanKeyValue): Promise<LanKeyValue>;
+    getDemandControl(ip: string): Promise<LanKeyValue>;
+    setDemandControl(ip: string, params: LanKeyValue): Promise<LanKeyValue>;
+    getDayPowerEx(ip: string): Promise<LanKeyValue>;
+    getWeekPowerEx(ip: string): Promise<LanKeyValue>;
+    getYearPowerEx(ip: string): Promise<LanKeyValue>;
+    syncClockIfUnset(ip: string, now?: Date): Promise<boolean>;
     setControlInfo(ip: string, params: LanKeyValue): Promise<LanKeyValue>;
 }

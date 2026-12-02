@@ -487,6 +487,7 @@ async function refreshLocalDevices(reason = 'local_polling') {
     try {
         const registry = (0, local_1.getLocalDeviceRegistry)();
         if (registry?.enabled) {
+            await (0, local_1.runLanDiscoveryIfDue)(registry, (0, local_1.isLocalOnlyAuthMode)(config.daikin?.authMode));
             await loadPendingLocalOnlyDevices(registry);
         }
         const cloudOrMerged = (await cache.get('devices'));
@@ -662,6 +663,7 @@ async function mergeLocalDevices(devices) {
     if (!registry.enabled) {
         return devices;
     }
+    await (0, local_1.runLanDiscoveryIfDue)(registry, (0, local_1.isLocalOnlyAuthMode)(config.daikin?.authMode));
     await (0, local_1.attachLocalToCloudDevices)(devices, registry);
     await loadPendingLocalOnlyDevices(registry);
     const merged = withLocalOnlyDevices(devices);

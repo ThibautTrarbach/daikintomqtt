@@ -16,6 +16,9 @@ export declare class LocalDeviceRegistry {
     readonly client: LocalHttpClient;
     readonly enabled: boolean;
     readonly probeIntervalMs: number;
+    readonly discovery: boolean;
+    private discoveredIps;
+    private lastDiscoveryAt?;
     private hybrid;
     private localOnly;
     private pendingLocalIps;
@@ -25,6 +28,10 @@ export declare class LocalDeviceRegistry {
     hasOverride(deviceId: string): boolean;
     getPendingLocalIps(): string[];
     getDuePendingLocalIps(now?: number): string[];
+    addPendingLocalIp(ip: string): void;
+    takeDiscoveryTurn(now?: number): boolean;
+    setDiscoveredIp(mac: string, ip: string): void;
+    getDiscoveredIp(mac: string | null | undefined): string | undefined;
     markPendingAttemptFailed(ip: string, now?: number): void;
     clearPendingLocalIp(ip: string): void;
     addLocalOnlyDevice(device: DaikinCloudDevice): void;

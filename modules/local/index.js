@@ -20,4 +20,5 @@ __exportStar(require("./LanMapper"), exports);
 __exportStar(require("./LocalDeviceRegistry"), exports);
 __exportStar(require("./localTransport"), exports);
 __exportStar(require("./localMode"), exports);
+__exportStar(require("./discovery"), exports);
 //# sourceMappingURL=index.js.map
