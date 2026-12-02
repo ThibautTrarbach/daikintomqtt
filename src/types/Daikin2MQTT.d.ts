@@ -90,6 +90,8 @@ export interface ConfigDaikinLocal {
 	devices?: ConfigDaikinLocalDevice[]
 	/** Map cloud device UUID → LAN IP override (empty YAML [] from PHP is normalized to {}) */
 	overrides?: Record<string, string> | unknown[]
+	/** UDP broadcast discovery (:30050) every probeIntervalMinutes; local mode: adds found modules, hybrid: finds cloud device IPs by MAC */
+	discovery?: boolean
 }
 
 export interface ConfigDaikin {

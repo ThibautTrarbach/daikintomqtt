@@ -1,12 +1,19 @@
 /**
- * Whitelist of Online Controller gateway models that speak the classic LAN HTTP API.
- * v1: BRP069A42 / A43 / B41 (DaikinOnlineCtrl documented set).
+ * Whitelist of Online Controller gateway models that speak the classic LAN HTTP API
+ * (adapter list of daikin-controller / DaikinOnlineCtrl). Onecta reports some as a family (`BRP069A4x`).
  */
 
 const EXACT_LAN_MODELS = new Set([
+	'BRP069A41',
 	'BRP069A42',
 	'BRP069A43',
+	'BRP069A44',
+	'BRP069A4X',
 	'BRP069B41',
+	'BRP069B42',
+	'BRP069B45',
+	'BRP069B4X',
+	'BRP084A42',
 ]);
 
 /** Normalize model strings from cloud/LAN (spaces, case). */
@@ -19,19 +26,11 @@ export function normalizeGatewayModel(raw: string | null | undefined): string {
 
 /**
  * True only for models known to expose /aircon/get_control_info over plain HTTP.
- * Never returns true for C*, A61/A62, A78, or unknown models.
+ * Never returns true for C*, A61/A62, A78, BRP072C (HTTPS + key) or unknown models.
  */
 export function isLanCompatibleModel(rawModel: string | null | undefined): boolean {
-	const model = normalizeGatewayModel(rawModel);
-	if (!model) {
-		return false;
-	}
-	if (EXACT_LAN_MODELS.has(model)) {
-		return true;
-	}
-	// Close DOC variants explicitly listed as A4x/B4x Online Controller family members
-	// that match the documented A42/A43/B41 protocol — keep exact set for v1 safety.
-	return false;
+	// "BRP084A42-1" → hardware revision suffix
+	return EXACT_LAN_MODELS.has(normalizeGatewayModel(rawModel).replace(/-\d+$/, ''));
 }
 
 export function listLanCompatibleModels(): string[] {

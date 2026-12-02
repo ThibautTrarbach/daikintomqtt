@@ -472,18 +472,35 @@ daikin:
 
 ---
 
-#### `daikin.local.devices: At least one local device IP is required when authMode is local`
+#### `daikin.local.devices: At least one local device IP (or discovery: true) is required when authMode is local`
 
-**Cause** : `authMode: local` sans aucune IP de module LAN.
+**Cause** : `authMode: local` sans aucune IP de module LAN et sans découverte.
 
-**Solution** :
+**Solution** (lister les modules, ou laisser le démon les trouver par broadcast UDP) :
 ```yaml
 daikin:
   authMode: local
   local:
     devices:
       - ip: "192.168.1.50"
+    # ou
+    discovery: true
 ```
+
+---
+
+#### `daikin.local.discovery: Must be a boolean`
+
+**Cause** : `daikin.local.discovery` n’est pas un booléen.
+
+**Solution** :
+```yaml
+daikin:
+  local:
+    discovery: true
+```
+
+La découverte diffuse sur le port UDP 30050 (réponses sur 30000) : le démon doit être sur le même réseau que les modules (Docker `network_mode: host`, même VLAN).
 
 ---
 

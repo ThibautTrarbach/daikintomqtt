@@ -30,6 +30,7 @@ import {
 	mergeDeviceLists,
 	refreshDevicePreferLan,
 	resolveLocalConfig,
+	runLanDiscoveryIfDue,
 	shouldTryLan,
 	updateDeviceFromLan,
 	type LocalDeviceRegistry,
@@ -558,6 +559,7 @@ async function refreshLocalDevices(reason: string = 'local_polling'): Promise<vo
 	try {
 		const registry = getLocalDeviceRegistry();
 		if (registry?.enabled) {
+			await runLanDiscoveryIfDue(registry, isLocalOnlyAuthMode(config.daikin?.authMode));
 			await loadPendingLocalOnlyDevices(registry);
 		}
 
@@ -777,6 +779,7 @@ async function mergeLocalDevices(devices: DaikinCloudDevice[]): Promise<DaikinCl
 		return devices;
 	}
 
+	await runLanDiscoveryIfDue(registry, isLocalOnlyAuthMode(config.daikin?.authMode));
 	await attachLocalToCloudDevices(devices, registry);
 	await loadPendingLocalOnlyDevices(registry);
 
