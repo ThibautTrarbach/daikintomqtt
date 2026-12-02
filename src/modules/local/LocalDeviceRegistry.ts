@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import type { DaikinCloudDevice } from '../../daikin-cloud';
 import type { ConfigDaikinLocal, DeviceAccessMode, DeviceControlPath } from '../../types';
 import { isLanCompatibleModel } from './LanCompatibility';
@@ -25,6 +26,11 @@ export class LocalDeviceRegistry {
 	readonly client: LocalHttpClient;
 	readonly enabled: boolean;
 	readonly probeIntervalMs: number;
+	/** daikin.local.discovery: UDP broadcast every probeIntervalMs */
+	readonly discovery: boolean;
+	/** formatted MAC (as in local-{mac}) → IP last seen by discovery */
+	private discoveredIps = new Map<string, string>();
+	private lastDiscoveryAt?: number;
 
 	/** cloudUuid → binding */
 	private hybrid = new Map<string, LocalBinding>();
@@ -43,6 +49,7 @@ export class LocalDeviceRegistry {
 			timeoutMs: localConfig?.timeoutMs ?? 5000,
 		});
 		this.probeIntervalMs = (localConfig?.probeIntervalMinutes ?? 5) * 60 * 1000;
+		this.discovery = this.enabled && localConfig?.discovery === true;
 
 		if (!this.enabled || !localConfig) {
 			return;
@@ -87,6 +94,29 @@ export class LocalDeviceRegistry {
 			const last = this.pendingAttemptAt.get(ip);
 			return last === undefined || now - last >= this.probeIntervalMs;
 		});
+	}
+
+	addPendingLocalIp(ip: string): void {
+		if (!this.pendingLocalIps.includes(ip)) {
+			this.pendingLocalIps.push(ip);
+		}
+	}
+
+	/** True (and marks the run) when discovery is on and the last run is older than probeIntervalMs. */
+	takeDiscoveryTurn(now: number = Date.now()): boolean {
+		if (!this.discovery || (this.lastDiscoveryAt !== undefined && now - this.lastDiscoveryAt < this.probeIntervalMs)) {
+			return false;
+		}
+		this.lastDiscoveryAt = now;
+		return true;
+	}
+
+	setDiscoveredIp(mac: string, ip: string): void {
+		this.discoveredIps.set(mac, ip);
+	}
+
+	getDiscoveredIp(mac: string | null | undefined): string | undefined {
+		return mac ? this.discoveredIps.get(mac) : undefined;
 	}
 
 	markPendingAttemptFailed(ip: string, now: number = Date.now()): void {
@@ -146,6 +176,11 @@ export class LocalDeviceRegistry {
 		}
 		const ip = (cloudIp ?? '').trim();
 		if (!ip) {
+			return null;
+		}
+		// Same rule as config IPs: the URL is built from it, never a hostname / port / path
+		if (!isIPv4(ip)) {
+			logger.warn(`[LocalDeviceRegistry.ts] => Ignoring invalid cloud ipAddress "${ip}" for ${deviceId}: staying on cloud (use daikin.local.overrides to force an IP)`);
 			return null;
 		}
 		if (!this.hybrid.has(deviceId)) {

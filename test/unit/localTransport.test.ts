@@ -31,6 +31,7 @@ import {
 	loadLocalOnlyDevices,
 	mergeDeviceLists,
 	refreshDevicePreferLan,
+	runLanDiscoveryIfDue,
 	setDeviceLocalMeta,
 	updateDeviceFromLan,
 } from '../../src/modules/local/localTransport';
@@ -85,6 +86,64 @@ class FakeLanClient {
 		this.check();
 		this.state = { ...this.state, ...params };
 		return { ret: 'OK' };
+	}
+}
+
+/** Module with every optional endpoint; energy refused (ret=NG) until its clock is set. */
+class FullFakeLanClient extends FakeLanClient {
+	caps: LanKeyValue = { ret: 'OK', dmnd: '1', elec: '1', s_fdir: '3', en_spmode: '7' };
+	demand: LanKeyValue = { ret: 'OK', type: '1', en_demand: '1', mode: '0', max_pow: '70' };
+	clockSet = false;
+	clockSyncs = 0;
+	specialCalls: LanKeyValue[] = [];
+	demandCalls: LanKeyValue[] = [];
+	specialFails = false;
+
+	constructor() {
+		super();
+		this.state = { ...this.state, adv: '' };
+	}
+	private energy(body: LanKeyValue): LanKeyValue {
+		if (!this.clockSet) {
+			throw new LocalHttpError('LAN module returned ret=NG', '10.0.0.7', '/aircon/get_day_power_ex');
+		}
+		return { ret: 'OK', ...body };
+	}
+	async getModelInfo(_ip: string): Promise<LanKeyValue> {
+		return this.caps;
+	}
+	async setSpecialMode(_ip: string, params: LanKeyValue): Promise<LanKeyValue> {
+		if (this.specialFails) {
+			throw new LocalHttpError('LAN module returned ret=NG', '10.0.0.5', '/aircon/set_special_mode');
+		}
+		this.specialCalls.push(params);
+		this.state.adv = params.set_spmode === '1' && params.spmode_kind === '1' ? '2' : '';
+		return { ret: 'OK', adv: this.state.adv };
+	}
+	async getDemandControl(_ip: string): Promise<LanKeyValue> {
+		return this.demand;
+	}
+	async setDemandControl(_ip: string, params: LanKeyValue): Promise<LanKeyValue> {
+		this.demandCalls.push(params);
+		this.demand = { ...this.demand, ...params };
+		return { ret: 'OK' };
+	}
+	async getDayPowerEx(_ip: string): Promise<LanKeyValue> {
+		const h = new Array(24).fill('1').join('/');
+		return this.energy({ curr_day_heat: h, prev_1day_heat: h, curr_day_cool: h, prev_1day_cool: h });
+	}
+	async getWeekPowerEx(_ip: string): Promise<LanKeyValue> {
+		const w = new Array(14).fill('5').join('/');
+		return this.energy({ s_dayw: '1', week_heat: w, week_cool: w });
+	}
+	async getYearPowerEx(_ip: string): Promise<LanKeyValue> {
+		const m = new Array(12).fill('10').join('/');
+		return this.energy({ curr_year_heat: m, prev_year_heat: m, curr_year_cool: m, prev_year_cool: m });
+	}
+	async syncClockIfUnset(_ip: string): Promise<boolean> {
+		this.clockSyncs++;
+		this.clockSet = true;
+		return true;
 	}
 }
 
@@ -248,6 +307,109 @@ async function main(): Promise<void> {
 			'local-only device stored in registry',
 		);
 		assertEqual(registry.getPendingLocalIps().length, 0, 'created device no longer pending');
+	}
+
+	// --- local-only device: special modes, demand control, energy (with clock sync) ---
+	{
+		const registry = new LocalDeviceRegistry({ enabled: true, devices: [{ ip: '10.0.0.7' }] });
+		const client = new FullFakeLanClient();
+		(registry as any).client = client;
+		const [device] = await loadLocalOnlyDevices(registry);
+		assertEqual(device.getData('gateway', 'modelInfo', undefined)?.value, 'BRP069B4x', 'local-only → superset B4x gateway');
+		assertEqual(client.clockSyncs, 1, 'energy refused → clock set once');
+		const electrical = device.getData('climateControl', 'consumptionData', '/electrical')?.heating;
+		assertEqual(electrical?.d?.length, 24, 'consumptionData read after clock sync');
+		assertEqual(device.getData('climateControl', 'demandControl', '/currentMode')?.value, 'fixed', 'demand mode read');
+		assertEqual(device.getData('climateControl', 'demandControl', '/modes/fixed')?.value, 70, 'demand max_pow read');
+		assertEqual(device.getData('climateControl', 'streamerMode', undefined)?.value, 'off', 'streamerMode exposed (en_spmode=7)');
+
+		await device.setData('climateControl', 'powerfulMode', undefined, 'on');
+		assertEqual(client.specialCalls, [{ spmode_kind: '1', set_spmode: '1' }], 'powerful → set_special_mode');
+		assertEqual(device.getData('climateControl', 'powerfulMode', undefined)?.value, 'on', 'powerful optimistic cache');
+		assertEqual(client.calls.set, 0, 'special mode does not touch set_control_info');
+
+		await device.setData('climateControl', 'demandControl', '/modes/fixed', 57);
+		assertEqual(client.demandCalls, [{ en_demand: '1', type: '1', mode: '0', max_pow: '55' }], 'demand fixed → set_demand_control');
+		let threw = false;
+		await device.setData('climateControl', 'demandControl', '/currentMode', 'scheduled').catch(() => {
+			threw = true;
+		});
+		assert(threw, 'scheduled demand not writable over LAN (local-only → error)');
+
+		client.state.adv = '12/13';
+		client.demand = { ...client.demand, en_demand: '0' };
+		await updateDeviceFromLan(device);
+		assertEqual(device.getData('climateControl', 'econoMode', undefined)?.value, 'on', 'adv 12/13 → econo on');
+		assertEqual(device.getData('climateControl', 'powerfulMode', undefined)?.value, 'off', 'adv 12/13 → powerful off');
+		assertEqual(device.getData('climateControl', 'demandControl', '/currentMode')?.value, 'off', 'demand off after poll');
+	}
+
+	// --- hybrid: special mode refused by the module (issue #12 Emura) → cloud fallback ---
+	{
+		const { device } = makeCloudDevice('uuid-special');
+		const cloudSets: unknown[][] = [];
+		device.setData = async (...args: unknown[]) => {
+			cloudSets.push(args);
+			return true;
+		};
+		const client = new FullFakeLanClient();
+		client.specialFails = true;
+		attachLocalTransport(device, client as any, hybridBinding('uuid-special'));
+		await device.setData('climateControl', 'powerfulMode', undefined, 'on');
+		assertEqual(cloudSets.length, 1, 'refused set_special_mode → cloud write');
+		assertEqual(getDeviceLocalMeta(device)?.controlPath, 'degraded_cloud', 'controlPath degraded_cloud');
+	}
+
+	// --- UDP discovery: queue unknown modules (local mode), follow IP changes, hybrid MAC match ---
+	{
+		const found = [{ ip: '10.0.0.8', mac: 'AA:BB:CC:00:11:22', info: {} }];
+		let runs = 0;
+		const discover = async () => {
+			runs++;
+			return found;
+		};
+		const local = new LocalDeviceRegistry({ enabled: true, discovery: true });
+		await runLanDiscoveryIfDue(local, true, discover);
+		await runLanDiscoveryIfDue(local, true, discover);
+		assertEqual(runs, 1, 'discovery not repeated before probeInterval');
+		assertEqual(local.getPendingLocalIps(), ['10.0.0.8'], 'local mode: unknown module queued');
+
+		const off = new LocalDeviceRegistry({ enabled: true });
+		await runLanDiscoveryIfDue(off, true, discover);
+		assertEqual(runs, 1, 'discovery off → never runs');
+
+		const hybrid = new LocalDeviceRegistry({ enabled: true, discovery: true });
+		await runLanDiscoveryIfDue(hybrid, false, discover);
+		assertEqual(hybrid.getPendingLocalIps(), [], 'hybrid: no local-only device from discovery');
+		assertEqual(hybrid.getDiscoveredIp('aabbcc001122'), '10.0.0.8', 'hybrid: MAC → IP recorded');
+
+		const desc = buildLanDeviceDescription({
+			deviceId: 'uuid-disc', name: 'Cloud AC', modelInfo: 'BRP069A42', ipAddress: '10.0.0.5', macAddress: 'AA:BB:CC:00:11:22',
+			climate: mapLanToClimateState({ pow: '0', mode: '3', stemp: '24.0', shum: '0', f_rate: 'A', f_dir: '0' }),
+		});
+		const cloudDev = new DaikinCloudDevice(desc, { requestResource: async () => desc } as any);
+		(hybrid as any).client = new FakeLanClient();
+		await attachLocalToCloudDevices([cloudDev], hybrid);
+		assertEqual(getDeviceLocalMeta(cloudDev)?.ip, '10.0.0.8', 'hybrid: discovered IP beats cloud ipAddress');
+
+		const moved = new LocalDeviceRegistry({ enabled: true, discovery: true, devices: [{ ip: '10.0.0.7' }] });
+		(moved as any).client = new FakeLanClient();
+		const [localDev] = await loadLocalOnlyDevices(moved);
+		await runLanDiscoveryIfDue(moved, true, async () => [{ ip: '10.0.0.70', mac: 'AA:BB:CC:DD:EE:FF', info: {} }]);
+		assertEqual(getDeviceLocalMeta(localDev)?.ip, '10.0.0.70', 'local-only device follows its new IP');
+		assertEqual(moved.getBinding(localDev.getId())?.ip, '10.0.0.70', 'binding IP updated');
+		assertEqual(moved.getPendingLocalIps(), [], 'known module not queued again');
+	}
+
+	// --- cloud-reported ipAddress must be a plain IPv4 (URL is built from it) ---
+	{
+		const registry = new LocalDeviceRegistry({ enabled: true });
+		assertEqual(registry.resolveHybridIp('uuid-ip1', 'BRP069A42', ' 192.168.1.42 '), '192.168.1.42', 'valid cloud IPv4 accepted (trimmed)');
+		assertEqual(registry.resolveHybridIp('uuid-ip2', 'BRP069A42', 'evil.example.com/x?'), null, 'hostname/path cloud ipAddress rejected');
+		assertEqual(registry.resolveHybridIp('uuid-ip3', 'BRP069A42', '192.168.1.42:8080'), null, 'ip:port cloud ipAddress rejected');
+		assertEqual(registry.resolveHybridIp('uuid-ip4', 'BRP069A42', 'fe80::1'), null, 'IPv6 cloud ipAddress rejected');
+		assertEqual(registry.resolveHybridIp('uuid-ip5', 'BRP069A42', '999.1.1.1'), null, 'out-of-range IPv4 rejected');
+		assert(registry.getHybridBinding('uuid-ip2') === undefined, 'rejected IP creates no hybrid binding');
 	}
 
 	// --- #5 merged device list (cloud cache + local-only) for MQTT routing ---

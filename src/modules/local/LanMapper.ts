@@ -41,8 +41,189 @@ export interface LanClimateState {
 	roomTemperature: number | null;
 	outdoorTemperature: number | null;
 	roomHumidity: number | null;
+	powerfulMode: CloudOnOff;
+	econoMode: CloudOnOff;
+	streamerMode: CloudOnOff;
 	/** Raw DOC control fields for set_control_info merge */
 	rawControl: LanKeyValue;
+}
+
+/** `adv` codes of get_control_info, combinable with "/" (e.g. "2/13" = powerful + streamer). */
+const ADV_CODES = { powerfulMode: '2', econoMode: '12', streamerMode: '13' } as const;
+export type SpecialModeDataPoint = keyof typeof ADV_CODES;
+const SPECIAL_MODES = Object.keys(ADV_CODES) as SpecialModeDataPoint[];
+
+export function docAdvToCloud(adv: string | undefined): Record<SpecialModeDataPoint, CloudOnOff> {
+	const active = new Set((adv ?? '').split('/'));
+	return {
+		powerfulMode: active.has(ADV_CODES.powerfulMode) ? 'on' : 'off',
+		econoMode: active.has(ADV_CODES.econoMode) ? 'on' : 'off',
+		streamerMode: active.has(ADV_CODES.streamerMode) ? 'on' : 'off',
+	};
+}
+
+/**
+ * Special modes the unit supports, from get_model_info `en_spmode`.
+ * shortcut: bit meaning (1 powerful, 2 econo, 4 streamer) is inferred from field samples (0, 5, 7),
+ * not documented; confirm with user captures. Absent/invalid → powerful only (previous behaviour).
+ */
+export function supportedSpecialModes(caps: LanKeyValue = {}): SpecialModeDataPoint[] {
+	const mask = Number(caps.en_spmode);
+	if (caps.en_spmode === undefined || caps.en_spmode === '' || !Number.isInteger(mask)) {
+		return ['powerfulMode'];
+	}
+	return SPECIAL_MODES.filter((_, bit) => mask & (1 << bit));
+}
+
+/** Cloud special-mode write → /aircon/set_special_mode params, or null when not a special mode. */
+export function cloudWriteToSpecialMode(write: { managementPoint: string; dataPoint: string; value: unknown }): LanKeyValue | null {
+	if (write.managementPoint !== 'climateControl' || !SPECIAL_MODES.includes(write.dataPoint as SpecialModeDataPoint)) {
+		return null;
+	}
+	const on = write.value === 'on' || write.value === true ? '1' : '0';
+	if (write.dataPoint === 'streamerMode') {
+		return { en_streamer: on };
+	}
+	return { spmode_kind: write.dataPoint === 'powerfulMode' ? '1' : '2', set_spmode: on };
+}
+
+/** get_demand_control `mode` → cloud demandControl currentMode (when en_demand=1). */
+const DEMAND_MODE_TO_CLOUD: Record<string, string> = { '0': 'fixed', '1': 'scheduled', '2': 'auto' };
+
+export function docDemandToCloud(raw: LanKeyValue): { currentMode: string; fixed: number | null } {
+	return {
+		currentMode: raw.en_demand === '1' ? DEMAND_MODE_TO_CLOUD[raw.mode] ?? 'fixed' : 'off',
+		fixed: parseOptionalNumber(raw.max_pow),
+	};
+}
+
+/** Module accepts max_pow 40–100 in steps of 5. */
+function toMaxPow(n: number): string {
+	return String(Math.min(100, Math.max(40, Math.round(n / 5) * 5)));
+}
+
+/**
+ * Cloud demandControl write → /aircon/set_demand_control params (from fresh get_demand_control).
+ * `scheduled` → null: it would rely on a schedule we do not map (AGENTS.md: no partial schedule mapping).
+ */
+export function cloudWriteToDemandControl(current: LanKeyValue, dataPointPath: string | undefined, value: unknown): LanKeyValue | null {
+	const currentPow = parseOptionalNumber(current.max_pow) ?? 100;
+	if (dataPointPath?.includes('modes/fixed')) {
+		const n = typeof value === 'number' ? value : Number(value);
+		return Number.isFinite(n) ? { en_demand: '1', type: '1', mode: '0', max_pow: toMaxPow(n) } : null;
+	}
+	if (dataPointPath?.includes('currentMode')) {
+		if (value === 'off') {
+			return { en_demand: '0' };
+		}
+		if (value === 'auto' || value === 'fixed') {
+			return { en_demand: '1', type: '1', mode: value === 'auto' ? '2' : '0', max_pow: toMaxPow(currentPow) };
+		}
+	}
+	return null;
+}
+
+export function applyDemandControlToManagementPoints(managementPoints: Record<string, any>, raw: LanKeyValue): void {
+	const dc = managementPoints.climateControl?.demandControl;
+	if (!dc) {
+		return;
+	}
+	const { currentMode, fixed } = docDemandToCloud(raw);
+	if (dc['/currentMode']) {
+		dc['/currentMode'].value = currentMode;
+	}
+	if (dc['/modes/fixed'] && fixed !== null) {
+		dc['/modes/fixed'].value = fixed;
+	}
+}
+
+/** Raw responses of get_day_power_ex / get_week_power_ex / get_year_power_ex (any may be missing). */
+export interface LanEnergyRaw {
+	day?: LanKeyValue;
+	week?: LanKeyValue;
+	year?: LanKeyValue;
+}
+
+interface ConsumptionSeries {
+	d?: number[];
+	w?: number[];
+	m?: number[];
+}
+
+export interface ElectricalConsumption {
+	unit: 'kWh';
+	heating: ConsumptionSeries;
+	cooling: ConsumptionSeries;
+}
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+
+/** "1/0/12/…" in 0.1 kWh → kWh numbers, or null when absent/invalid. */
+function tenthsKwh(list: string | undefined, expected: number): number[] | null {
+	const values = (list ?? '').split('/').map(Number);
+	if (values.length < expected || !values.every(Number.isFinite)) {
+		return null;
+	}
+	return values.slice(0, expected).map((v) => round1(v / 10));
+}
+
+/** 24 hourly values → 12 two-hour slots (cloud `d` granularity). */
+function twoHourSlots(hourly: number[]): number[] {
+	return Array.from({ length: 12 }, (_, i) => round1(hourly[2 * i] + hourly[2 * i + 1]));
+}
+
+/**
+ * week_*: 14 days, index 0 = today going back; s_dayw = today's weekday (0 = Sunday), per openHAB.
+ * Cloud `w`: [last week Mon..Sun, this week Mon..Sun], future days 0.
+ */
+function weekToCloud(days: number[], sDayw: number): number[] {
+	const today = (sDayw + 6) % 7; // Monday = 0
+	const w = new Array<number>(14).fill(0);
+	for (let k = 0; k <= today; k++) {
+		w[7 + k] = days[today - k];
+	}
+	for (let k = 0; k < 7; k++) {
+		w[k] = days[today + 7 - k];
+	}
+	return w;
+}
+
+/**
+ * LAN energy counters (0.1 kWh) → Onecta `consumptionData/electrical` shape read by consumptionPack:
+ * d = [yesterday, today] in 2 h slots, w = [last week, this week] by day, m = [last year, this year] by month.
+ * A missing/failed source keeps the previous series.
+ */
+export function buildElectricalConsumption(raw: LanEnergyRaw, previous?: Partial<ElectricalConsumption>): ElectricalConsumption | null {
+	const series = (kind: 'heat' | 'cool', prev?: ConsumptionSeries): ConsumptionSeries => {
+		const out: ConsumptionSeries = { ...prev };
+		const yesterday = tenthsKwh(raw.day?.[`prev_1day_${kind}`], 24);
+		const today = tenthsKwh(raw.day?.[`curr_day_${kind}`], 24);
+		if (yesterday && today) {
+			out.d = [...twoHourSlots(yesterday), ...twoHourSlots(today)];
+		}
+		const week = tenthsKwh(raw.week?.[`week_${kind}`], 14);
+		const sDayw = Number(raw.week?.s_dayw);
+		if (week && Number.isInteger(sDayw) && sDayw >= 0 && sDayw <= 6) {
+			out.w = weekToCloud(week, sDayw);
+		}
+		const lastYear = tenthsKwh(raw.year?.[`prev_year_${kind}`], 12);
+		const thisYear = tenthsKwh(raw.year?.[`curr_year_${kind}`], 12);
+		if (lastYear && thisYear) {
+			out.m = [...lastYear, ...thisYear];
+		}
+		return out;
+	};
+	const heating = series('heat', previous?.heating);
+	const cooling = series('cool', previous?.cooling);
+	const empty = (s: ConsumptionSeries) => !s.d && !s.w && !s.m;
+	return empty(heating) && empty(cooling) ? null : { unit: 'kWh', heating, cooling };
+}
+
+export function applyElectricalToManagementPoints(managementPoints: Record<string, any>, electrical: ElectricalConsumption): void {
+	const cc = managementPoints.climateControl;
+	if (cc) {
+		cc.consumptionData = { ...(cc.consumptionData ?? {}), '/electrical': electrical };
+	}
 }
 
 function parseOptionalNumber(raw: string | undefined): number | null {
@@ -144,6 +325,7 @@ export function mapLanToClimateState(control: LanKeyValue, sensor: LanKeyValue =
 		roomTemperature: parseOptionalNumber(sensor.htemp),
 		outdoorTemperature: parseOptionalNumber(sensor.otemp),
 		roomHumidity: parseOptionalNumber(sensor.hhum),
+		...docAdvToCloud(control.adv),
 		rawControl: { ...control },
 	};
 }
@@ -331,11 +513,25 @@ export function buildLanDeviceDescription(opts: {
 	ipAddress: string;
 	firmwareVersion?: string;
 	climate: LanClimateState;
+	/** get_model_info: `s_fdir` swing directions (0 none, 1 vertical, 2 horizontal, 3 both; absent → both), `en_spmode` special modes */
+	caps?: LanKeyValue;
+	/** get_demand_control response, only when the unit advertises demand control (`dmnd=1`) */
+	demand?: LanKeyValue;
+	electrical?: ElectricalConsumption | null;
 }): Record<string, unknown> {
 	const mode = opts.climate.operationMode;
 	const stemp = opts.climate.targetTemperature ?? 20;
 	const fanMode = opts.climate.fanMode;
 	const fanFixed = opts.climate.fanFixed ?? 3;
+	const sFdir = Number(opts.caps?.s_fdir ?? '3');
+	const swingMask = Number.isInteger(sFdir) && sFdir >= 0 && sFdir <= 3 ? sFdir : 3;
+	const fanDirection: Record<string, unknown> = {};
+	if (swingMask & 2) {
+		fanDirection.horizontal = { currentMode: leaf(opts.climate.swingHorizontal, true, { values: ['stop', 'swing'] }) };
+	}
+	if (swingMask & 1) {
+		fanDirection.vertical = { currentMode: leaf(opts.climate.swingVertical, true, { values: ['stop', 'swing'] }) };
+	}
 
 	const buildFanForMode = () => ({
 		fanSpeed: {
@@ -344,10 +540,7 @@ export function buildLanDeviceDescription(opts: {
 				fixed: leaf(fanFixed, true, { minValue: 1, maxValue: 5, stepValue: 1 }),
 			},
 		},
-		fanDirection: {
-			horizontal: { currentMode: leaf(opts.climate.swingHorizontal, true, { values: ['stop', 'swing'] }) },
-			vertical: { currentMode: leaf(opts.climate.swingVertical, true, { values: ['stop', 'swing'] }) },
-		},
+		...(swingMask ? { fanDirection } : {}),
 	});
 
 	const fanOperationModes: Record<string, unknown> = {};
@@ -386,7 +579,25 @@ export function buildLanDeviceDescription(opts: {
 				isInModeConflict: leaf('off'),
 				isInWarningState: leaf('off'),
 				isInCautionState: leaf('off'),
-				powerfulMode: leaf('off', true),
+				...Object.fromEntries(
+					supportedSpecialModes(opts.caps).map((dp) => [dp, leaf(opts.climate[dp], true)]),
+				),
+				...(supportedSpecialModes(opts.caps).includes('powerfulMode')
+					? { isPowerfulModeActive: leaf(opts.climate.powerfulMode) }
+					: {}),
+				...(opts.demand
+					? {
+						demandControl: {
+							value: {
+								currentMode: leaf(docDemandToCloud(opts.demand).currentMode, true, { values: ['off', 'auto', 'fixed'] }),
+								modes: {
+									fixed: leaf(docDemandToCloud(opts.demand).fixed ?? 100, true, { minValue: 40, maxValue: 100, stepValue: 5 }),
+								},
+							},
+						},
+					}
+					: {}),
+				...(opts.electrical ? { consumptionData: { value: { electrical: opts.electrical } } } : {}),
 				sensoryData: {
 					value: buildSensoryLeaves(opts.climate),
 				},
@@ -445,6 +656,15 @@ export function applyClimateStateToManagementPoints(
 	const hPath = `/operationModes/${mode}/fanDirection/horizontal/currentMode`;
 	if (cc.fanControl?.[hPath]) {
 		cc.fanControl[hPath].value = climate.swingHorizontal;
+	}
+
+	for (const dp of SPECIAL_MODES) {
+		if (cc[dp]) {
+			cc[dp].value = climate[dp];
+		}
+	}
+	if (cc.isPowerfulModeActive) {
+		cc.isPowerfulModeActive.value = climate.powerfulMode;
 	}
 
 	if (cc.sensoryData) {
